@@ -70,6 +70,8 @@ try {
   ok('migration applies', true);
   await db.exec(fs.readFileSync(MIG + '20261129000000_supplier_reliability.sql', 'utf8'));
   ok('supplier reliability migration applies', true);
+  await db.exec(fs.readFileSync(MIG + '20261130000000_multiple_farms.sql', 'utf8'));
+  ok('multiple farms migration applies', true);
 } catch (e) {
   ok('migrations apply', false, e.message);
   process.exit(1);
@@ -149,10 +151,10 @@ r = await denied(U.supplier, `select ghfa_number, risk_band, score from supplier
 ok('approved supplier sees only RATED farmers w/ band', r.rows?.length === 1 && r.rows[0].risk_band === 'Low', JSON.stringify(r));
 r = await denied(U.supplier, `select supplier_farm_report($1,'report_downloaded') as rep`, [F1]);
 const rep = r.rows?.[0]?.rep;
-ok('report builds', !!rep && rep.rating?.riskBand === 'Low' && rep.farm?.primaryCrop === 'Maize' && rep.review?.performanceRatio == 1.09, r.error || JSON.stringify(rep?.review));
+ok('report builds', !!rep && rep.rating?.riskBand === 'Low' && rep.farms?.[0]?.primaryCrop === 'Maize' && rep.farms[0].review?.performanceRatio == 1.09, r.error || JSON.stringify(rep?.farms?.[0]?.review));
 ok('report hides Ghana Card', !JSON.stringify(rep).includes('GHA-1'));
 ok('report hides phone before any accepted supply', rep.farmer.contact === null);
-ok('report lists previous crops and cooperative', rep.farm.previousCrops.length === 3 && rep.farmer.cooperatives.length === 1);
+ok('report lists previous crops and cooperative', rep.farms[0].previousCrops.length === 3 && rep.farmer.cooperatives.length === 1);
 r = await denied(U.supplier, `select supplier_farm_report($1)`, [F2]);
 ok('unrated farmer report refused', !!r.error && /not been rated/.test(r.error), r.error);
 r = await denied(U.farmer, `select action, supplier_name from farmer_viewers`);
@@ -235,21 +237,21 @@ const payload = {
   review: { reviewedOn: '2026-06-02', expectedYieldTHa: 2.8, benchmarkYieldTHa: 3.5, extensionComplianceScore: 70, pestControlCapacity: 'low', fieldNotes: 'dry spell', extensionOfficer: 'Officer B' },
   assessment: { score: 55.5, profitCapacityGhs: 9000, recommendedCreditLimitGhs: 5000, repaymentPeriodMonths: 9, modelVersion: 'rules-v2', factors: { soil_fertility: 0.66, ndvi_health: 0.55, not_a_factor: 0.1 }, recommendations: ['Plant early', 'Add compost'] },
 };
-r = await denied(U.supplier, `select admin_save_rating('${F2}', $1)`, [JSON.stringify(payload)]);
+r = await denied(U.supplier, `select admin_save_rating((select id from public.farms where farmer_id='${F2}'), $1)`, [JSON.stringify(payload)]);
 ok('supplier cannot issue ratings', !!r.error && /Not authorised/.test(r.error), r.error);
-r = await denied(U.admin, `select admin_save_rating('${F2}', $1) as id`, [JSON.stringify(payload)]);
+r = await denied(U.admin, `select admin_save_rating((select id from public.farms where farmer_id='${F2}'), $1) as id`, [JSON.stringify(payload)]);
 ok('admin issues rating + evidence atomically', !!r.rows?.[0]?.id, r.error);
 const counts = await one(`select
-  (select count(*) from risk_assessments where farmer_id='${F2}')::int a,
+  (select count(*) from risk_assessments where farm_id=(select id from farms where farmer_id='${F2}'))::int a,
   (select count(*) from soil_tests st join farms f on f.id=st.farm_id where f.farmer_id='${F2}')::int s,
   (select count(*) from satellite_observations o join farms f on f.id=o.farm_id where f.farmer_id='${F2}')::int o,
   (select count(*) from farm_reviews v join farms f on f.id=v.farm_id where f.farmer_id='${F2}')::int v,
-  (select count(*) from risk_assessment_factors where assessment_id=(select id from risk_assessments where farmer_id='${F2}'))::int f`);
+  (select count(*) from risk_assessment_factors where assessment_id=(select id from risk_assessments where farm_id=(select id from farms where farmer_id='${F2}')))::int f`);
 ok('all evidence rows written, unknown factor dropped', counts.a === 1 && counts.s === 1 && counts.o === 1 && counts.v === 1 && counts.f === 2, JSON.stringify(counts));
 const bad = JSON.parse(JSON.stringify(payload));
 bad.soilTest.texture = 'cheese';
-r = await denied(U.admin, `select admin_save_rating('${F2}', $1)`, [JSON.stringify(bad)]);
-const after = await one(`select (select count(*) from risk_assessments where farmer_id='${F2}')::int a, (select count(*) from satellite_observations)::int o`);
+r = await denied(U.admin, `select admin_save_rating((select id from public.farms where farmer_id='${F2}'), $1)`, [JSON.stringify(bad)]);
+const after = await one(`select (select count(*) from risk_assessments where farm_id=(select id from farms where farmer_id='${F2}'))::int a, (select count(*) from satellite_observations)::int o`);
 ok('invalid evidence rolls the whole write back', !!r.error && after.a === 1 && after.o === 2, JSON.stringify({ err: r.error, after }));
 r = await denied(U.supplier, `select ghfa_number from supplier_farmer_directory order by 1`);
 ok('newly rated farmer appears in directory', r.rows?.length === 2, JSON.stringify(r.rows));
@@ -338,6 +340,65 @@ for (const st of ['cancelled', 'cancelled', 'cancelled', 'delivered']) {
 }
 r = await denied(U.supplier2, `select band from supplier_reliability`);
 ok('mostly withdrawn after acceptance -> Poor', r.rows?.[0]?.band === 'Poor', JSON.stringify(r.rows));
+
+
+// ---- several farms per farmer ------------------------------------------------
+const firstFarm = (await one(`select id from farms where farmer_id='${F1}'`)).id;
+r = await denied(U.farmer, `insert into farms (farmer_id, name, size_ha, land_tenure) values ('${F1}', 'River field', 2, 'lease') returning id`);
+const secondFarm = r.rows?.[0]?.id;
+ok('farmer adds a second farm', !!secondFarm, r.error);
+r = await denied(U.farmer, `insert into farms (farmer_id, name, size_ha) values ('${F1}', 'River field', 1)`);
+ok('farm names are unique per farmer', !!r.error, r.error);
+r = await denied(U.farmer, `insert into farms (farmer_id, name, size_ha) values ('${F2}', 'Not mine', 1)`);
+ok("farmer cannot add a farm to someone else", !!r.error, r.error);
+r = await denied(U.supplier, `insert into farms (farmer_id, name, size_ha) values ('${F1}', 'Sneaky', 1)`);
+ok('supplier cannot add farms', !!r.error);
+
+r = await denied(U.farmer, `select name from farms order by created_at`);
+ok('farmer sees both of their farms', r.rows?.length === 2 && r.rows[1].name === 'River field', JSON.stringify(r.rows));
+
+// unrated farm does not change the overall rating
+r = await denied(U.farmer, `select risk_band, score, rated_farms, total_farms from farmer_overall_rating`);
+ok('unrated farm does not dilute the overall rating', r.rows?.[0]?.rated_farms === 1 && r.rows[0].total_farms === 2 && Number(r.rows[0].score) === 74, JSON.stringify(r.rows));
+
+// rate the second farm: 2 ha, score 50
+const rate2 = { season: { name: 'Main', year: 2026 }, assessment: { score: 50, profitCapacityGhs: 4000, recommendedCreditLimitGhs: 3000, repaymentPeriodMonths: 6, modelVersion: 'rules-v2', factors: { soil_fertility: 0.5 }, recommendations: ['Rotate crops'] } };
+r = await denied(U.admin, `select admin_save_rating('${secondFarm}', $1) as id`, [JSON.stringify(rate2)]);
+ok('admin rates the second farm on its own', !!r.rows?.[0]?.id, r.error);
+r = await denied(U.farmer, `select score, risk_band, recommended_credit_limit_ghs, repayment_period_months, rated_farms, total_farms from farmer_overall_rating`);
+const ovr = r.rows?.[0];
+// (74 * 5.5 + 50 * 2) / 7.5 = 67.60 ; credit 24000 + 3000 ; period (12*5.5 + 6*2)/7.5 = 10.4 -> 10
+ok('overall score is weighted by farm size', Number(ovr?.score) === 67.6 && ovr.risk_band === 'Medium', JSON.stringify(ovr));
+ok('credit limits add up, period is size-weighted', Number(ovr.recommended_credit_limit_ghs) === 27000 && ovr.repayment_period_months === 10 && ovr.rated_farms === 2, JSON.stringify(ovr));
+
+// gaming: editing a farm's size after rating cannot change its weight
+r = await denied(U.farmer, `update farms set size_ha = 50 where id='${firstFarm}'`);
+r = await denied(U.farmer, `select score from farmer_overall_rating`);
+ok('changing a farm size later does not move the overall rating', Number(r.rows?.[0]?.score) === 67.6, JSON.stringify(r.rows));
+await denied(U.farmer, `update farms set size_ha = 5.5 where id='${firstFarm}'`);
+
+// gaming: deleting a weak, rated farm
+r = await denied(U.farmer, `delete from farms where id='${secondFarm}'`);
+const still = await one(`select count(*)::int n from farms where id='${secondFarm}'`);
+ok('farmer cannot delete a rated farm', still.n === 1, JSON.stringify(r));
+r = await denied(U.farmer, `insert into farms (farmer_id, name, size_ha) values ('${F1}', 'Scratch', 1) returning id`);
+const scratch = r.rows?.[0]?.id;
+r = await denied(U.farmer, `delete from farms where id='${scratch}'`);
+ok('farmer can delete a farm that has not been rated', (await one(`select count(*)::int n from farms where id='${scratch}'`)).n === 0, r.error);
+
+// supplier side
+r = await denied(U.supplier, `select farms_count, size_ha, rated_farms, risk_band, score, primary_crop from supplier_farmer_directory where ghfa_number = 1`);
+ok('directory shows one row per farmer with totals', r.rows?.length === 1 && r.rows[0].farms_count === 2 && Number(r.rows[0].size_ha) === 7.5 && r.rows[0].rated_farms === 2 && Number(r.rows[0].score) === 67.6, JSON.stringify(r.rows));
+r = await denied(U.supplier, `select supplier_farm_report('${F1}') as rep`);
+const rep2 = r.rows?.[0]?.rep;
+ok('report lists every farm with its own rating', rep2?.farms?.length === 2 && rep2.rating.farmsRated === 2 && rep2.rating.riskBand === 'Medium' && rep2.farms.every((x) => x.rating), r.error || JSON.stringify(rep2?.rating));
+ok('report orders farms largest first', rep2.farms[0].name === 'Main farm' && Number(rep2.farms[1].sizeHa) === 2, JSON.stringify(rep2.farms.map((x) => x.name)));
+r = await denied(U.farmer, `select * from farmer_overall_rating_calc`);
+ok('overall calculation view is not readable by app users', !!r.error);
+ok('anon has no access to the overall rating or directory',
+  (await one(`select has_table_privilege('anon','farmer_overall_rating','select') a, has_table_privilege('anon','supplier_farmer_directory','select') b`)).a === false);
+r = await denied(U.rando, `select count(*)::int n from farmer_overall_rating`);
+ok('a user who is neither farmer, admin nor approved supplier sees no ratings', r.rows?.[0]?.n === 0, JSON.stringify(r));
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures ? 1 : 0);
