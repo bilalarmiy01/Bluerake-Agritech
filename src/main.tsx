@@ -3,6 +3,9 @@ import ReactDOM from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import './i18n'; // ✅ Import i18n for translations
+import { installMotionEasings } from './lib/motion';
+
+installMotionEasings();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

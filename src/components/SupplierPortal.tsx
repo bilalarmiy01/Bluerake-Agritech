@@ -106,7 +106,7 @@ const SupplierPortal: React.FC = () => {
   const select = 'px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm';
 
   return (
-    <div className="min-h-screen bg-gray-50 pb-16">
+    <div className="portal page-enter min-h-screen pb-16">
       <div className="max-w-6xl mx-auto px-4 py-8">
         <h1 className="text-2xl md:text-3xl font-bold text-gray-900">{account.name}</h1>
         <p className="text-gray-600">Find farmers who are likely to repay, and supply them inputs on credit.</p>

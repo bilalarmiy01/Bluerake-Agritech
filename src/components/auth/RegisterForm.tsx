@@ -66,7 +66,7 @@ const RegisterForm = () => {
 
   if (confirmEmail) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 flex items-center justify-center px-4">
+      <div className="min-h-screen flex items-center justify-center px-4">
         <div className="max-w-md w-full bg-white p-8 rounded-xl shadow-lg text-center">
           <h2 className="text-2xl font-bold text-gray-900">Check your email</h2>
           <p className="mt-3 text-gray-600">
@@ -87,7 +87,7 @@ const RegisterForm = () => {
     'appearance-none block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-green-500 focus:border-green-500';
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 flex items-center justify-center px-4 py-10">
+    <div className="min-h-screen flex items-center justify-center px-4 py-10">
       <div className="max-w-lg w-full space-y-6 bg-white p-8 rounded-xl shadow-lg">
         <div className="text-center">
           <h2 className="text-3xl font-bold text-gray-900">Create your account</h2>

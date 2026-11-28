@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { LogOut, Menu, Sprout, X } from 'lucide-react';
 import { homePathFor, useAuth, type UserRole } from '../auth/AuthContext';
 
-const PORTAL_LABEL: Record<UserRole, string> = {
+export const PORTAL_LABEL: Record<UserRole, string> = {
   farmer: 'My Farm',
   supplier: 'Supplier Portal',
   admin: 'Team Console',
@@ -38,7 +38,7 @@ const Header = () => {
       <nav className="bg-white shadow">
         <div className="container mx-auto px-4">
           <div className="flex justify-between items-center h-16">
-            <Link to={homePathFor(auth.role)} className="flex items-center">
+            <Link to="/" className="flex items-center" title="BlueRake home">
               <Sprout className="h-8 w-8 text-green-600" />
               <span className="ml-2 text-xl font-bold text-green-800">BlueRake</span>
               <span className="ml-3 pl-3 border-l border-gray-300 text-gray-600">{PORTAL_LABEL[auth.role]}</span>

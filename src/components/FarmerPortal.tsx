@@ -37,7 +37,7 @@ const FarmerPortal: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 via-emerald-50/60 to-slate-100 pb-16">
+    <div className="portal page-enter min-h-screen pb-16">
       {error && (
         <div className="max-w-3xl mx-auto px-4 pt-6">
           <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800" role="alert">

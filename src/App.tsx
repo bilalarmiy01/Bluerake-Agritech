@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { revealOnScroll } from './lib/motion';
 import { BrowserRouter as Router, Navigate, Routes, Route, useLocation } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './auth/AuthContext';
@@ -14,6 +15,7 @@ import CentralizedSystem from './components/CentralizedSystem';
 import FarmerPortal from './components/FarmerPortal';
 import SupplierPortal from './components/SupplierPortal';
 import AccessibilityControls from './components/AccessibilityControls';
+import PageBackground from './components/PageBackground';
 import LoginForm from './components/auth/LoginForm';
 import RegisterForm from './components/auth/RegisterForm';
 
@@ -25,10 +27,23 @@ const WebsiteLayout = ({ children }: { children: React.ReactNode }) => {
   const isCorporateRoute = location.pathname === '/';
   const isPortalRoute = PORTAL_PREFIXES.some((p) => location.pathname.startsWith(p));
 
+  // Each screen's sections ease in as they scroll into view.
+  useEffect(() => {
+    let cleanup = () => {};
+    const frame = requestAnimationFrame(() => {
+      cleanup = revealOnScroll();
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cleanup();
+    };
+  }, [location.pathname]);
+
   return (
-    <div className={isCorporateRoute ? 'min-h-screen' : 'min-h-screen bg-gradient-to-br from-green-50 to-emerald-100'}>
+    <div className="min-h-screen">
+      <PageBackground />
       {!isAuthRoute && !isCorporateRoute && <Header />}
-      <main>{children}</main>
+      <main key={location.pathname} className="page-enter">{children}</main>
       {!isAuthRoute && !isPortalRoute && !isCorporateRoute && <Footer />}
       <AccessibilityControls />
       <Toaster position="top-right" />

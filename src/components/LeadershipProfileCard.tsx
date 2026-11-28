@@ -12,10 +12,10 @@ interface LeaderProps {
 export default function LeadershipProfileCard({ name, title, bio, imageUrl, linkedin }: LeaderProps) {
   return (
     <div className="group relative bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300">
-      <div className="absolute top-0 left-0 w-full h-32 bg-bluerake-green"></div>
+      <div className="absolute top-0 left-0 w-full h-24 bg-bluerake-green"></div>
       
-      <div className="relative px-6 pt-16 pb-8 text-center">
-        <div className="relative w-32 h-32 mx-auto mb-6 rounded-full border-4 border-white shadow-md overflow-hidden bg-gray-200">
+      <div className="relative px-6 pt-12 pb-6 text-center">
+        <div className="relative w-24 h-24 mx-auto mb-4 rounded-full border-4 border-white shadow-md overflow-hidden bg-gray-200">
           {imageUrl ? (
             <img src={imageUrl} alt={name} className="w-full h-full object-cover" />
           ) : (
@@ -25,9 +25,9 @@ export default function LeadershipProfileCard({ name, title, bio, imageUrl, link
           )}
         </div>
         
-        <h3 className="text-2xl font-bold text-gray-900 mb-1">{name}</h3>
-        <p className="text-bluerake-emerald font-medium mb-4">{title}</p>
-        <p className="text-gray-600 text-sm leading-relaxed mb-6">
+        <h3 className="text-xl font-bold text-gray-900 mb-1">{name}</h3>
+        <p className="text-bluerake-emerald font-medium mb-3">{title}</p>
+        <p className="text-gray-600 text-sm leading-relaxed mb-4">
           {bio}
         </p>
         

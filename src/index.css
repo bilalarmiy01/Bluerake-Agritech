@@ -2,6 +2,122 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Motion.
+   Easing curves are polynomials (see src/lib/motion.ts), published as --ease-* by
+   installMotionEasings(). These cubic-bezier values are the same shapes, for browsers
+   without linear(). Everything is small and settles without overshoot. */
+:root {
+  --ease-out: cubic-bezier(0.33, 1, 0.68, 1);     /* 1 - (1 - t)^3 */
+  --ease-smooth: cubic-bezier(0.42, 0, 0.58, 1);  /* smoothstep: 3t^2 - 2t^3 */
+  --ease-soft: cubic-bezier(0.65, 0, 0.35, 1);    /* smootherstep: 6t^5 - 15t^4 + 10t^3 */
+}
+
+@keyframes page-enter {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: none; }
+}
+.page-enter {
+  animation: page-enter 480ms var(--ease-out) backwards;
+}
+
+/* Sections ease up a little as they scroll into view (added by revealOnScroll) */
+.reveal-pending {
+  opacity: 0;
+  transform: translateY(16px);
+}
+.reveal-pending.reveal-in {
+  opacity: 1;
+  transform: none;
+  transition: opacity 650ms var(--ease-out), transform 650ms var(--ease-out);
+}
+
+/* Portals (farmer, supplier, team console).
+   Their content appears after data loads, on tab changes and when dialogs open, not on a route
+   change. A CSS animation runs whenever an element is first added to the page, so cards, panels,
+   dialogs and table rows ease in whenever they appear, and are left alone while they stay put.
+   Cards inside cards don't animate again; they ride along with the outer one. */
+:root { --enter: rise-in; }
+@keyframes rise-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+.portal :is([class*="rounded-xl"], [class*="rounded-2xl"]),
+.portal tbody tr {
+  animation: var(--enter) 520ms var(--ease-out) backwards;
+}
+.portal :is([class*="rounded-xl"], [class*="rounded-2xl"]) :is([class*="rounded-xl"], [class*="rounded-2xl"]) {
+  animation: none;
+}
+/* Dialog backdrops fade (no movement); the dialog panel inside rises */
+.portal .fixed.inset-0 {
+  animation: page-fade 260ms var(--ease-smooth) backwards;
+}
+/* Neighbours arrive one after another, a fraction of a second apart */
+.portal :is([class*="rounded-xl"], [class*="rounded-2xl"]):nth-child(2) { animation-delay: 60ms; }
+.portal :is([class*="rounded-xl"], [class*="rounded-2xl"]):nth-child(3) { animation-delay: 120ms; }
+.portal :is([class*="rounded-xl"], [class*="rounded-2xl"]):nth-child(4) { animation-delay: 180ms; }
+.portal :is([class*="rounded-xl"], [class*="rounded-2xl"]):nth-child(n+5) { animation-delay: 240ms; }
+.portal tbody tr:nth-child(2) { animation-delay: 30ms; }
+.portal tbody tr:nth-child(3) { animation-delay: 60ms; }
+.portal tbody tr:nth-child(4) { animation-delay: 90ms; }
+.portal tbody tr:nth-child(5) { animation-delay: 120ms; }
+.portal tbody tr:nth-child(6) { animation-delay: 150ms; }
+.portal tbody tr:nth-child(n+7) { animation-delay: 180ms; }
+
+/* The background photo breathes in size very slowly */
+@keyframes background-drift {
+  from { transform: scale(1.05); }
+  to   { transform: scale(1.1); }
+}
+.background-drift {
+  transform: scale(1.05);
+  animation: background-drift 45s var(--ease-soft) infinite alternate;
+}
+
+/* With "reduce motion" on (Windows: Settings > Accessibility > Visual effects > Animation effects
+   off), nothing moves, size changes or drifts, but screens and sections still fade in softly. */
+@keyframes page-fade {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root { --enter: page-fade; }
+  .page-enter {
+    animation-name: page-fade;
+    animation-duration: 400ms;
+  }
+  .background-drift {
+    animation: none;
+  }
+  .reveal-pending {
+    transform: none;
+  }
+  .reveal-pending.reveal-in {
+    transition: opacity 600ms var(--ease-out);
+  }
+}
+
+/* Page background.
+   A farm photo sits behind every screen (PageBackground.tsx). The solid white and pale-tint
+   surfaces are made see-through so it shows, but kept opaque enough that text stays readable.
+   Full-width bands are the most see-through; cards on them are firmer. Deliberately no
+   backdrop-filter here: it would trap position:fixed dialogs inside the card they open from. */
+.bg-white { background-color: rgb(255 255 255 / 0.82); }
+.bg-gray-50 { background-color: rgb(249 250 251 / 0.74); }
+.bg-green-50 { background-color: rgb(240 253 244 / 0.74); }
+section.bg-white { background-color: rgb(255 255 255 / 0.68); }
+section.bg-gray-50 { background-color: rgb(249 250 251 / 0.58); }
+section.bg-green-50 { background-color: rgb(240 253 244 / 0.58); }
+
+/* Things that sit over scrolling content or over a dimmed page need to stay solid. */
+header.sticky,
+.sticky.bg-white,
+.fixed .bg-white,
+.fixed .bg-gray-50,
+.absolute.bg-white {
+  background-color: #fff;
+}
+
 /* Field boundary map — permanent polygon labels */
 .bluerake-field-label {
   background: rgba(255, 255, 255, 0.92);
