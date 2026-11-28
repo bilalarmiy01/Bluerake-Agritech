@@ -11,21 +11,27 @@ import {
 } from '../../services/supplierService';
 import type { RiskBand, SupplierRiskAssessment } from '../../types';
 import { dateText, firstName, ghs } from '../../lib/format';
-import { BAND_STYLES } from '../shared/RiskBandBadge';
 import ReliabilityBadge from '../shared/ReliabilityBadge';
 
-const BAND_MEANING: Record<RiskBand, { headline: string; detail: string }> = {
+/** What each band is called to the farmer. Suppliers see Low / Medium / High risk; the farmer sees readiness. */
+const READINESS: Record<RiskBand, { title: string; headline: string; detail: string; panel: string }> = {
   Low: {
-    headline: 'Suppliers see you as a farmer who is likely to repay.',
-    detail: 'You are in a strong position to receive offers of inputs on credit.',
+    title: 'Ready',
+    headline: 'Your farm is ready for supplier offers.',
+    detail: 'Suppliers are happy to consider you for seed, fertilizer and tools.',
+    panel: 'bg-green-50 border-green-200',
   },
   Medium: {
-    headline: 'Suppliers may offer you inputs, with some care.',
-    detail: 'Improving the points below can move you to low risk.',
+    title: 'Nearly ready',
+    headline: 'Your farm is nearly ready for supplier offers.',
+    detail: 'Add a few strengths and suppliers will be keener. See where to focus below.',
+    panel: 'bg-amber-50 border-amber-200',
   },
   High: {
-    headline: 'Suppliers will be careful about supplying you on credit.',
-    detail: 'The points below show what to work on. Repaying on time is the quickest way to improve.',
+    title: 'Building up',
+    headline: 'Your farm is building up.',
+    detail: 'Start with the first focus area below. Paying back on time is the quickest way to move forward.',
+    panel: 'bg-sky-50 border-sky-200',
   },
 };
 
@@ -33,7 +39,7 @@ const FACTOR_LABELS: { key: keyof SupplierRiskAssessment['factors']; label: stri
   { key: 'repaymentRecord', label: 'Repaying suppliers' },
   { key: 'soilFertility', label: 'Soil quality' },
   { key: 'ndviHealth', label: 'Crop health seen from satellite' },
-  { key: 'climateRisk', label: 'Weather risk in your area' },
+  { key: 'climateRisk', label: 'Weather in your area' },
   { key: 'pestHistory', label: 'Controlling pests and disease' },
   { key: 'demoPlotComparison', label: 'Your yield compared with model farms' },
   { key: 'farmerPerformance', label: 'Following farming advice' },
@@ -58,7 +64,7 @@ const FOCUS_TIPS: Record<keyof SupplierRiskAssessment['factors'], string> = {
 
 const STRONG_FROM = 0.7;
 
-// Staff-facing prefixes in the rating notes are rewritten as plain advice.
+// Staff-facing prefixes in the notes are rewritten as plain advice.
 const plainAdvice = (text: string): string =>
   text
     .replace(/^Soil Science Directive:\s*/i, 'Soil advice: ')
@@ -157,38 +163,40 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
 
       {/* Rating */}
       {rating ? (
-        <section className={`rounded-2xl border p-6 ${BAND_STYLES[rating.riskLevel].panel}`} aria-label="Your rating">
+        <section className={`rounded-2xl border p-6 ${READINESS[rating.riskLevel].panel}`} aria-label="Your farm's readiness">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="text-sm text-gray-600">Your rating</p>
+              <p className="text-sm text-gray-600">Your farm's readiness</p>
               <p className="mt-1 flex items-center gap-3">
-                <span className="text-3xl font-bold text-gray-900">{rating.riskLevel} risk</span>
+                <span className="text-3xl font-bold text-gray-900">{READINESS[rating.riskLevel].title}</span>
               </p>
             </div>
             <div className="text-right">
               <p className="text-3xl font-bold text-gray-900">
                 {Math.round(rating.score)}
-                <span className="text-lg font-normal text-gray-500"> / 100</span>
+                <span className="text-lg font-normal text-gray-500"> points</span>
               </p>
               <p className="text-xs text-gray-500">Updated {dateText(rating.created_at)}</p>
             </div>
           </div>
-          <p className="mt-3 font-medium text-gray-900">{BAND_MEANING[rating.riskLevel].headline}</p>
-          <p className="text-sm text-gray-700">{BAND_MEANING[rating.riskLevel].detail}</p>
+          <p className="mt-3 font-medium text-gray-900">{READINESS[rating.riskLevel].headline}</p>
+          <p className="text-sm text-gray-700">{READINESS[rating.riskLevel].detail}</p>
           {rating.recommendedCreditLimit > 0 && (
             <p className="mt-4 text-sm text-gray-700">
-              Suppliers are likely to consider inputs worth up to{' '}
-              <strong>{ghs(rating.recommendedCreditLimit)}</strong>, repaid within{' '}
-              <strong>{rating.recommendedRepaymentPeriod} months</strong>.
+              Suppliers may offer you inputs worth up to <strong>{ghs(rating.recommendedCreditLimit)}</strong>, to be
+              paid back within <strong>{rating.recommendedRepaymentPeriod} months</strong>.
             </p>
           )}
+          <p className="mt-2 text-xs text-gray-500">
+            Suppliers see a summary of this, called a risk band. You can always see who has looked at your profile below.
+          </p>
 
           <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <div className="rounded-xl bg-white/70 p-4">
               <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
                 <span className="inline-block h-2 w-2 rounded-full bg-green-500" aria-hidden /> Your strengths
               </h2>
-              <p className="text-xs text-gray-500 mb-2">Helping your rating most, strongest first.</p>
+              <p className="text-xs text-gray-500 mb-2">Helping your farm most, strongest first.</p>
               {strengths.length === 0 ? (
                 <p className="text-sm text-gray-600">No area is strong yet. Start with the focus areas.</p>
               ) : (
@@ -208,7 +216,7 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
               <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
                 <span className="inline-block h-2 w-2 rounded-full bg-amber-500" aria-hidden /> Where to focus
               </h2>
-              <p className="text-xs text-gray-500 mb-2">Improve these to raise your rating. Start at the top.</p>
+              <p className="text-xs text-gray-500 mb-2">Work on these to get ready faster. Start at the top.</p>
               {focusAreas.length === 0 ? (
                 <p className="text-sm text-gray-600">Every area is strong. Keep farming well and repay on time.</p>
               ) : (
@@ -227,7 +235,7 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
                               </span>
                             )}
                           </span>
-                          <MiniBar value={f.value} color={weak ? 'bg-red-500' : 'bg-amber-500'} />
+                          <MiniBar value={f.value} color={weak ? 'bg-orange-500' : 'bg-amber-500'} />
                         </div>
                         <p className="pl-6 text-xs text-gray-600">{FOCUS_TIPS[f.key]}</p>
                       </li>
@@ -250,10 +258,10 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
           </div>
         </section>
       ) : (
-        <section className="rounded-2xl border border-blue-200 bg-blue-50 p-6" aria-label="Your rating">
+        <section className="rounded-2xl border border-blue-200 bg-blue-50 p-6" aria-label="Your farm's readiness">
           <h2 className="text-xl font-semibold text-gray-900">We are checking your farm</h2>
           <p className="mt-2 text-gray-700">
-            A BlueRake field officer will look at your farm, soil and crop health. When that is done, your rating
+            A BlueRake field officer will look at your farm, soil and crop health. When that is done, how ready your farm is
             appears here and suppliers can start to offer you inputs. You do not need to do anything now.
           </p>
         </section>
@@ -269,8 +277,8 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
         ) : open.length === 0 ? (
           <p className="mt-3 text-gray-600 bg-white border border-dashed border-gray-300 rounded-xl p-5">
             {rating
-              ? 'No offers yet. Suppliers can now see your rating, and offers will appear here.'
-              : 'Offers will appear here once your farm has been rated.'}
+              ? 'No offers yet. Suppliers can now see your farm, and offers will appear here.'
+              : 'Offers will appear here once we have checked your farm.'}
           </p>
         ) : (
           <ul className="mt-3 space-y-4">

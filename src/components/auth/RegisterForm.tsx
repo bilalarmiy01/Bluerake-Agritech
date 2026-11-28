@@ -20,7 +20,7 @@ const CHOICES: { id: Choice; title: string; blurb: string; icon: React.ReactNode
   {
     id: 'farmer',
     title: 'I am a farmer',
-    blurb: 'See your rating and get offers of seed, fertilizer and tools from suppliers.',
+    blurb: 'See how ready your farm is and get offers of seed, fertilizer and tools from suppliers.',
     icon: <Sprout className="h-6 w-6" />,
   },
   {

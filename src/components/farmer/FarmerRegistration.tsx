@@ -188,7 +188,7 @@ const FarmerRegistration: React.FC<Props> = ({ onRegistered }) => {
     <div className="max-w-3xl mx-auto px-4 py-8">
       <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Tell us about you and your farm</h1>
       <p className="mt-2 text-gray-600">
-        This takes about five minutes. We use it to give you a rating that suppliers can trust, so they can offer you
+        This takes about five minutes. We use it to show suppliers a clear picture of your farm, so they can offer you
         seed, fertilizer and tools.
       </p>
 

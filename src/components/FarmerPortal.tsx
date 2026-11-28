@@ -5,7 +5,7 @@ import FarmerDashboard from './farmer/FarmerDashboard';
 
 /**
  * The farmer's own space. A new farmer sees one thing, a short form about their
- * farm. A registered farmer sees their rating, offers and repayments.
+ * farm. A registered farmer sees how ready their farm is, plus offers and repayments.
  */
 const FarmerPortal: React.FC = () => {
   const [profile, setProfile] = useState<FarmerIntelligenceProfile | null | undefined>(undefined);
