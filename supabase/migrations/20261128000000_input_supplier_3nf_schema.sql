@@ -913,6 +913,125 @@ BEGIN
   RETURN v_id;
 END $$;
 
+-- Issue a rating together with the evidence it rests on, in ONE transaction.
+-- payload: { season:{name,year}, soilTest?, observation?, review?, assessment:{...} }
+CREATE FUNCTION admin_save_rating(p_farmer_id uuid, p_payload jsonb) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_farm uuid;
+  v_season smallint;
+  v_soil uuid;
+  v_assessment uuid;
+  v_officer integer;
+  v_s jsonb := p_payload -> 'soilTest';
+  v_o jsonb := p_payload -> 'observation';
+  v_r jsonb := p_payload -> 'review';
+  v_a jsonb := p_payload -> 'assessment';
+  e jsonb;
+  i integer;
+BEGIN
+  IF NOT public.is_admin() THEN RAISE EXCEPTION 'Not authorised'; END IF;
+  IF v_a IS NULL THEN RAISE EXCEPTION 'Assessment missing'; END IF;
+  SELECT id INTO v_farm FROM public.farms WHERE farmer_id = p_farmer_id;
+  IF v_farm IS NULL THEN RAISE EXCEPTION 'Farmer has no farm record'; END IF;
+  v_season := public.ensure_season(p_payload #>> '{season,name}', (p_payload #>> '{season,year}')::int);
+
+  IF v_s IS NOT NULL THEN
+    INSERT INTO public.soil_tests (farm_id, tested_on, source, report_url, ph, nitrogen, phosphorus, potassium,
+                                   organic_matter, moisture, texture, depth, fertility_score, fertilizer_recommendation)
+    VALUES (v_farm, COALESCE((v_s ->> 'testedOn')::date, current_date), COALESCE(v_s ->> 'source', 'manual'),
+            v_s ->> 'reportUrl', (v_s ->> 'ph')::numeric, (v_s ->> 'nitrogen')::numeric, (v_s ->> 'phosphorus')::numeric,
+            (v_s ->> 'potassium')::numeric, (v_s ->> 'organicMatter')::numeric, (v_s ->> 'moisture')::numeric,
+            v_s ->> 'texture', v_s ->> 'depth', (v_s ->> 'fertilityScore')::numeric, v_s ->> 'fertilizerRecommendation')
+    RETURNING id INTO v_soil;
+    FOR e IN SELECT value FROM jsonb_array_elements(COALESCE(v_s -> 'cropSuitability', '[]'::jsonb)) LOOP
+      INSERT INTO public.soil_test_crop_suitability (soil_test_id, crop_id, score)
+      VALUES (v_soil, public.ensure_crop(e ->> 'crop'), (e ->> 'score')::numeric) ON CONFLICT DO NOTHING;
+    END LOOP;
+    i := 0;
+    FOR e IN SELECT value FROM jsonb_array_elements(COALESCE(v_s -> 'fertilizerPlan', '[]'::jsonb)) LOOP
+      i := i + 1;
+      INSERT INTO public.soil_test_fertilizer_plan (soil_test_id, line_no, product, quantity, timing, cost_ghs)
+      VALUES (v_soil, i, COALESCE(NULLIF(e ->> 'product', ''), 'Unspecified'), COALESCE((e ->> 'quantity')::numeric, 0),
+              e ->> 'timing', COALESCE((e ->> 'cost')::numeric, 0));
+    END LOOP;
+  END IF;
+
+  IF v_o IS NOT NULL THEN
+    INSERT INTO public.satellite_observations (farm_id, observed_on, ndvi, vhi_drought_status, soil_moisture_index,
+                                               rainfall_pattern, annual_rainfall_mm, drought_risk, flood_risk, imagery_source)
+    VALUES (v_farm, COALESCE((v_o ->> 'observedOn')::date, current_date), (v_o ->> 'ndvi')::numeric,
+            v_o ->> 'vhiDroughtStatus', (v_o ->> 'soilMoistureIndex')::numeric, v_o ->> 'rainfallPattern',
+            (v_o ->> 'annualRainfallMm')::numeric, v_o ->> 'droughtRisk', v_o ->> 'floodRisk', v_o ->> 'imagerySource');
+  END IF;
+
+  IF v_r IS NOT NULL THEN
+    IF COALESCE(v_r ->> 'extensionOfficer', '') <> '' THEN
+      v_officer := public.ensure_extension_officer(v_r ->> 'extensionOfficer');
+    END IF;
+    INSERT INTO public.farm_reviews (farm_id, reviewed_on, extension_officer_id, expected_yield_t_ha, benchmark_yield_t_ha,
+                                     extension_compliance_score, pest_control_capacity, field_notes)
+    VALUES (v_farm, COALESCE((v_r ->> 'reviewedOn')::date, current_date), v_officer,
+            (v_r ->> 'expectedYieldTHa')::numeric, (v_r ->> 'benchmarkYieldTHa')::numeric,
+            (v_r ->> 'extensionComplianceScore')::numeric, v_r ->> 'pestControlCapacity', NULLIF(v_r ->> 'fieldNotes', ''));
+  END IF;
+
+  INSERT INTO public.risk_assessments (farmer_id, season_id, score, profit_capacity_ghs, recommended_credit_limit_ghs,
+                                       repayment_period_months, model_version, assessed_by)
+  VALUES (p_farmer_id, v_season, (v_a ->> 'score')::numeric, COALESCE((v_a ->> 'profitCapacityGhs')::numeric, 0),
+          COALESCE((v_a ->> 'recommendedCreditLimitGhs')::numeric, 0), COALESCE((v_a ->> 'repaymentPeriodMonths')::int, 12),
+          COALESCE(v_a ->> 'modelVersion', 'unknown'), auth.uid())
+  RETURNING id INTO v_assessment;
+
+  INSERT INTO public.risk_assessment_factors (assessment_id, factor_code, value)
+  SELECT v_assessment, k.key, LEAST(GREATEST(k.value::numeric, 0), 1)
+    FROM jsonb_each_text(COALESCE(v_a -> 'factors', '{}'::jsonb)) AS k
+   WHERE k.key IN (SELECT code FROM public.risk_factors);
+
+  INSERT INTO public.risk_assessment_recommendations (assessment_id, line_no, text)
+  SELECT v_assessment, ord::smallint, t.text
+    FROM jsonb_array_elements_text(COALESCE(v_a -> 'recommendations', '[]'::jsonb)) WITH ORDINALITY AS t(text, ord);
+
+  RETURN v_assessment;
+END $$;
+
+-- Add a demo-plot benchmark with its fertilizer lines, in one transaction. Admin only.
+CREATE FUNCTION admin_add_demo_plot(p jsonb) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_id uuid;
+  v_officer integer;
+  v_zone smallint;
+  e jsonb;
+  i integer := 0;
+BEGIN
+  IF NOT public.is_admin() THEN RAISE EXCEPTION 'Not authorised'; END IF;
+  INSERT INTO public.agro_zones (name) VALUES (trim(p ->> 'agroZone')) ON CONFLICT (name) DO NOTHING;
+  SELECT id INTO v_zone FROM public.agro_zones WHERE name = trim(p ->> 'agroZone');
+  IF COALESCE(p ->> 'extensionOfficer', '') <> '' THEN
+    v_officer := public.ensure_extension_officer(p ->> 'extensionOfficer');
+  END IF;
+  INSERT INTO public.demo_plots (agro_zone_id, crop_id, variety, season_id, extension_officer_id, soil_ph, soil_nitrogen,
+                                 soil_phosphorus, soil_potassium, soil_fertility_score, rainfall_mm, temperature_c,
+                                 humidity_pct, yield_t_ha, production_cost_ghs, market_price_ghs)
+  VALUES (v_zone, public.ensure_crop(p ->> 'crop'), COALESCE(NULLIF(p ->> 'variety', ''), 'Unspecified'),
+          public.ensure_season(COALESCE(p ->> 'seasonName', 'Main'), COALESCE((p ->> 'year')::int, extract(year FROM now())::int)),
+          v_officer, (p ->> 'soilPh')::numeric, (p ->> 'soilNitrogen')::numeric, (p ->> 'soilPhosphorus')::numeric,
+          (p ->> 'soilPotassium')::numeric, (p ->> 'soilFertilityScore')::numeric, (p ->> 'rainfallMm')::numeric,
+          (p ->> 'temperatureC')::numeric, (p ->> 'humidityPct')::numeric, COALESCE((p ->> 'yieldTHa')::numeric, 0),
+          COALESCE((p ->> 'productionCostGhs')::numeric, 0), COALESCE((p ->> 'marketPriceGhs')::numeric, 0))
+  RETURNING id INTO v_id;
+  FOR e IN SELECT value FROM jsonb_array_elements(COALESCE(p -> 'fertilizers', '[]'::jsonb)) LOOP
+    i := i + 1;
+    INSERT INTO public.demo_plot_fertilizers (demo_plot_id, line_no, product, quantity, cost_ghs)
+    VALUES (v_id, i, COALESCE(NULLIF(e ->> 'product', ''), 'Unspecified'),
+            COALESCE((e ->> 'quantity')::numeric, 0), COALESCE((e ->> 'cost')::numeric, 0));
+  END LOOP;
+  RETURN v_id;
+END $$;
+
 -- ============================================================
 -- 11. SIGN-UP TRIGGER
 -- ============================================================
@@ -961,10 +1080,11 @@ BEGIN
   SELECT DISTINCT trim(location ->> 'region') FROM legacy_farmers
    WHERE COALESCE(trim(location ->> 'region'), '') <> '' ON CONFLICT DO NOTHING;
 
+  -- a farmer with a region but no district keeps the region via an 'Unspecified' district
   INSERT INTO districts (region_id, name)
-  SELECT DISTINCT r.id, trim(l.location ->> 'district')
+  SELECT DISTINCT r.id, COALESCE(NULLIF(trim(l.location ->> 'district'), ''), 'Unspecified')
     FROM legacy_farmers l JOIN regions r ON r.name = trim(l.location ->> 'region')
-   WHERE COALESCE(trim(l.location ->> 'district'), '') <> '' ON CONFLICT DO NOTHING;
+  ON CONFLICT DO NOTHING;
 
   INSERT INTO agro_zones (name)
   SELECT DISTINCT trim(location ->> 'agroEcologicalZone') FROM legacy_farmers
@@ -1038,7 +1158,7 @@ BEGIN
          l.created_at
     FROM _fm l
     LEFT JOIN regions r ON r.name = trim(l.location ->> 'region')
-    LEFT JOIN districts d ON d.region_id = r.id AND d.name = trim(l.location ->> 'district')
+    LEFT JOIN districts d ON d.region_id = r.id AND d.name = COALESCE(NULLIF(trim(l.location ->> 'district'), ''), 'Unspecified')
     LEFT JOIN agro_zones z ON z.name = trim(l.location ->> 'agroEcologicalZone')
     LEFT JOIN crops c ON c.name = trim(l.extended_data ->> 'primaryCrop');
 
@@ -1235,6 +1355,7 @@ GRANT SELECT ON supply_balances, farmer_repayment_record, supplier_farmer_direct
 GRANT EXECUTE ON FUNCTION
   current_app_role(), my_farmer_id(), my_supplier_id(), is_approved_supplier(), is_admin(),
   owns_farm(uuid), risk_band_for(numeric), respond_to_supply(uuid, boolean),
-  supplier_farm_report(uuid, text), ensure_district(text, text), ensure_crop(text),
+  supplier_farm_report(uuid, text), admin_save_rating(uuid, jsonb), admin_add_demo_plot(jsonb),
+  ensure_district(text, text), ensure_crop(text),
   ensure_cooperative(text), ensure_extension_officer(text), ensure_season(text, integer)
   TO authenticated;
