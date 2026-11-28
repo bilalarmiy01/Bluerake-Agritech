@@ -42,12 +42,16 @@ interface RoleResult {
 async function fetchRole(): Promise<RoleResult> {
   const { data, error } = await supabase.rpc('current_app_role');
   if (error) {
-    const missing = error.code === 'PGRST202' || /current_app_role|schema cache|does not exist/i.test(error.message);
+    const detail = `Details: ${[error.code, error.message].filter(Boolean).join(' · ')}`;
+    const notFound = error.code === 'PGRST202' || /could not find the function|schema cache/i.test(error.message);
+    const denied = /permission denied/i.test(error.message);
     return {
       role: null,
-      problem: missing
-        ? 'The database has not been set up for this project yet. Apply the latest database migration in Supabase, then sign in again.'
-        : `We could not check your account: ${error.message}`,
+      problem: notFound
+        ? `The database is missing the account check. Apply the latest database migration to this Supabase project, then sign in again. ${detail}`
+        : denied
+        ? `The database refused the account check. ${detail}`
+        : `We could not check your account. ${detail}`,
     };
   }
   const role = (data as UserRole | null) ?? null;
