@@ -41,7 +41,7 @@ const FarmerPortal: React.FC = () => {
           </div>
         </div>
       )}
-      {profile ? <FarmerDashboard profile={profile} /> : !error && <FarmerRegistration onRegistered={() => void load()} />}
+      {profile ? <FarmerDashboard profile={profile} onChanged={() => void load()} /> : !error && <FarmerRegistration onRegistered={() => void load()} />}
     </div>
   );
 };

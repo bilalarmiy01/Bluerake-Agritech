@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Check, Clock, Copy, Eye, Package, X } from 'lucide-react';
+import { Check, Clock, Copy, Eye, MapPin, Package, Pencil, Plus, Trash2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
-import type { FarmerIntelligenceProfile } from '../../services/centralIntelligence';
+import { centralIntelligence, type FarmerIntelligenceProfile } from '../../services/centralIntelligence';
 import {
   listMyOffers,
   listMyViewers,
@@ -9,9 +9,10 @@ import {
   type FarmerSupplyOffer,
   type ProfileViewer,
 } from '../../services/supplierService';
-import type { RiskBand, SupplierRiskAssessment } from '../../types';
+import type { FarmProfile, RiskBand, SupplierRiskAssessment } from '../../types';
 import { dateText, firstName, ghs } from '../../lib/format';
 import ReliabilityBadge from '../shared/ReliabilityBadge';
+import FarmDialog from './FarmDialog';
 
 /** What each band is called to the farmer. Suppliers see Low / Medium / High risk; the farmer sees readiness. */
 const READINESS: Record<RiskBand, { title: string; headline: string; detail: string; panel: string }> = {
@@ -86,13 +87,36 @@ const MiniBar: React.FC<{ value: number; color: string }> = ({ value, color }) =
 
 interface Props {
   profile: FarmerIntelligenceProfile;
+  /** Called after a farm is added, changed or removed, so the page can reload. */
+  onChanged: () => void;
 }
 
-const FarmerDashboard: React.FC<Props> = ({ profile }) => {
+const CHIP: Record<RiskBand, string> = {
+  Low: 'bg-green-100 text-green-800 border-green-300',
+  Medium: 'bg-amber-100 text-amber-800 border-amber-300',
+  High: 'bg-sky-100 text-sky-800 border-sky-300',
+};
+
+const FarmerDashboard: React.FC<Props> = ({ profile, onChanged }) => {
   const { farmer, riskAssessment: rating } = profile;
   const [offers, setOffers] = useState<FarmerSupplyOffer[] | null>(null);
   const [viewers, setViewers] = useState<ProfileViewer[] | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [farmDialog, setFarmDialog] = useState<{ farm?: FarmProfile } | null>(null);
+
+  const removeFarm = async (farm: FarmProfile) => {
+    if (!window.confirm(`Remove ${farm.farmName}? You can add it again later.`)) return;
+    setBusyId(farm.farmId);
+    try {
+      await centralIntelligence.deleteFarm(farm.farmId);
+      toast.success(`${farm.farmName} is removed.`);
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'We could not remove this farm.');
+    } finally {
+      setBusyId(null);
+    }
+  };
 
   const load = useCallback(async () => {
     try {
@@ -137,6 +161,9 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
       }))
     : [];
   // Strongest first, then the weakest first: the first focus area is the best place to start.
+  const adviceGroups = profile.farms
+    .filter((f) => f.riskAssessment && f.riskAssessment.recommendations.length > 0)
+    .map((f) => ({ farmId: f.farmId, farmName: f.farmName, notes: f.riskAssessment!.recommendations }));
   const strengths = scored.filter((f) => f.value >= STRONG_FROM).sort((a, b) => b.value - a.value);
   const focusAreas = scored.filter((f) => f.value < STRONG_FROM).sort((a, b) => a.value - b.value);
 
@@ -185,6 +212,12 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
             <p className="mt-4 text-sm text-gray-700">
               Suppliers may offer you inputs worth up to <strong>{ghs(rating.recommendedCreditLimit)}</strong>, to be
               paid back within <strong>{rating.recommendedRepaymentPeriod} months</strong>.
+            </p>
+          )}
+          {profile.overall && profile.overall.totalFarms > 1 && (
+            <p className="mt-2 text-xs text-gray-500">
+              Based on {profile.overall.ratedFarms} of your {profile.overall.totalFarms} farms. Farms still waiting for
+              a check are not counted yet.
             </p>
           )}
           <p className="mt-2 text-xs text-gray-500">
@@ -243,14 +276,19 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
               )}
             </div>
 
-            {rating.recommendations.length > 0 && (
-              <div className="rounded-xl bg-white/70 p-4 md:col-span-2">
-                <h2 className="text-sm font-semibold text-gray-900 mb-1">More advice for you</h2>
-                <ul className="space-y-1 text-sm text-gray-700 list-disc pl-5">
-                  {rating.recommendations.map((r, i) => (
-                    <li key={i}>{plainAdvice(r)}</li>
-                  ))}
-                </ul>
+            {adviceGroups.length > 0 && (
+              <div className="rounded-xl bg-white/70 p-4 md:col-span-2 space-y-3">
+                <h2 className="text-sm font-semibold text-gray-900">More advice for you</h2>
+                {adviceGroups.map((g) => (
+                  <div key={g.farmId}>
+                    {profile.farms.length > 1 && <p className="text-sm font-medium text-gray-800">{g.farmName}</p>}
+                    <ul className="space-y-1 text-sm text-gray-700 list-disc pl-5">
+                      {g.notes.map((r, i) => (
+                        <li key={i}>{plainAdvice(r)}</li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
               </div>
             )}
           </div>
@@ -264,6 +302,66 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
           </p>
         </section>
       )}
+
+      {/* Your farms */}
+      <section aria-label="Your farms">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+            <MapPin className="h-5 w-5 text-green-600" /> Your {profile.farms.length === 1 ? 'farm' : 'farms'}
+          </h2>
+          <button
+            onClick={() => setFarmDialog({})}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-green-600 text-green-700 text-sm font-medium hover:bg-green-50"
+          >
+            <Plus className="h-4 w-4" /> Add a farm
+          </button>
+        </div>
+        <ul className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
+          {profile.farms.map((fm) => {
+            const f = fm.farmer;
+            const band = fm.riskAssessment?.riskLevel;
+            return (
+              <li key={fm.farmId} className="bg-white border border-gray-200 rounded-xl p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold text-gray-900">{fm.farmName}</p>
+                    <p className="text-sm text-gray-600">
+                      {f.farmSize} ha · {f.extendedData?.primaryCrop}
+                    </p>
+                    <p className="text-xs text-gray-500">
+                      {[f.location.community, f.location.district, f.location.region].filter(Boolean).join(', ')}
+                    </p>
+                  </div>
+                  <span
+                    className={`shrink-0 px-2 py-0.5 rounded-full text-xs font-semibold border ${
+                      band ? CHIP[band] : 'bg-gray-100 text-gray-700 border-gray-300'
+                    }`}
+                  >
+                    {band ? READINESS[band].title : 'Being checked'}
+                  </span>
+                </div>
+                <div className="mt-3 flex gap-2">
+                  <button
+                    onClick={() => setFarmDialog({ farm: fm })}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-300 text-sm text-gray-700 hover:bg-gray-50"
+                  >
+                    <Pencil className="h-3.5 w-3.5" /> Change
+                  </button>
+                  {!fm.riskAssessment && (
+                    <button
+                      disabled={busyId === fm.farmId}
+                      onClick={() => void removeFarm(fm)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-gray-300 text-sm text-gray-600 hover:bg-gray-50 disabled:opacity-60"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" /> Remove
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
 
       {/* Offers */}
       <section aria-label="Offers from suppliers">
@@ -403,6 +501,17 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
           </ul>
         )}
       </section>
+      {farmDialog && (
+        <FarmDialog
+          farm={farmDialog.farm}
+          existingNames={profile.farms.map((f) => f.farmName)}
+          onClose={() => setFarmDialog(null)}
+          onSaved={() => {
+            setFarmDialog(null);
+            onChanged();
+          }}
+        />
+      )}
     </div>
   );
 };
