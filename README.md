@@ -1,1 +1,63 @@
-FarmersriskAssessment
+# BlueRake AgriTech Ghana
+
+BlueRake rates every registered farmer **Low, Medium or High risk** so that input suppliers can decide who to supply
+with seed, fertilizer and tools on credit. It records what was supplied and whether it was repaid, and that record
+feeds back into the next rating. BlueRake is not a lender: it does not hold money, supply inputs, or decide who gets
+inputs.
+
+## Who uses it
+
+| Role | Where | What they do |
+| --- | --- | --- |
+| Farmer | `/farmer` | Registers, sees their rating and how to improve it, answers supplier offers, sees repayments and who has looked at their profile |
+| Input supplier | `/supplier` | Browses rated farmers, opens or downloads a farm report, offers inputs, records deliveries and repayments |
+| BlueRake team (admin) | `/admin` | Registers farmers, enters field findings and issues ratings, maps fields, approves suppliers, manages model farms |
+
+Each portal is reachable only by its own role. Suppliers see nothing until a team member approves them.
+
+## Setup
+
+```bash
+npm install
+cp .env.example .env   # set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY
+npm run dev
+```
+
+### Database
+
+The schema lives in `supabase/migrations/` and is in third normal form: every fact is stored once, and derived
+values (risk band, repayment status and balance, farmer age, field area) are computed on read, never stored.
+
+1. Apply the migrations to your Supabase project (`supabase db push`, or run the files in order in the SQL editor).
+   `20261128000000_input_supplier_3nf_schema.sql` renames the old bank-shaped tables to `legacy_*`, seals them, and
+   copies their data into the new tables. It does not drop anything. Drop the `legacy_*` tables in a later migration
+   once you have checked the copy.
+2. Create the first team member. Sign up in the app (as a farmer), then promote that user in the SQL editor:
+
+   ```sql
+   insert into user_roles (user_id, role)
+   select id, 'admin' from auth.users where email = 'you@example.com'
+   on conflict (user_id) do update set role = 'admin';
+   ```
+
+3. Approve suppliers from the **Suppliers** tab of the team console.
+
+Data that only ever existed in a browser's localStorage (the previous version kept a local copy) cannot be recovered
+by the migration.
+
+### Tests
+
+```bash
+npm run test:db   # runs every migration on an in-memory Postgres and checks backfill, security rules and supply flow
+```
+
+## How the rating works
+
+`src/services/centralIntelligence.ts` combines the farmer's own answers, the team's evidence (soil test, satellite
+observation, extension review) and the supply and repayment record into a score from 0 to 100. Bands come from the
+`risk_bands` table (Low from 70, Medium from 50). Once a farmer has at least one supply that is repaid or overdue, the
+share repaid moves the score by up to 10 points either way. The team console's **Refresh** button recalculates a
+rating from the latest repayments.
+
+Known gaps: labour source, temperature trend and distance to market are not collected yet and use neutral values;
+"default risk" is the inverse of the score and is not yet calibrated on real outcomes.

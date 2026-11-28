@@ -1,9 +1,9 @@
-// Field boundary service — KML parsing, geometry maths and persistence for the
-// Earth Observation & Geospatial Metrics map. Mirrors the app's dual-persistence
-// pattern (Supabase first, LocalStorage fallback) used in centralIntelligence.ts.
+// Field boundary service: KML parsing, geometry maths and persistence for the
+// field-mapping tool. Only the polygon is stored; area and centroid are derived
+// from it on read (storing them as well would break third normal form).
 
 import { supabase } from '../lib/supabase';
-import { ghfaToUuid, uuidToGhfa } from './centralIntelligence';
+import { extractGhfaNumber, formatGhfa } from './ghfa';
 
 /** [longitude, latitude] — GeoJSON order. */
 export type LonLat = [number, number];
@@ -25,8 +25,6 @@ export interface KmlPlacemark {
   ring: LonLat[] | null; // null => Point-only placemark
   point?: LonLat;
 }
-
-const LS_KEY = 'bluerake_field_boundaries_v1';
 
 // ── Geometry ────────────────────────────────────────────────────────────────
 
@@ -123,31 +121,20 @@ export function buildBoundary(
 
 // ── Persistence ─────────────────────────────────────────────────────────────
 
-function readLocal(): Record<string, FieldBoundary> {
-  try {
-    return JSON.parse(localStorage.getItem(LS_KEY) || '{}');
-  } catch {
-    return {};
-  }
-}
-
-function writeLocal(all: Record<string, FieldBoundary>) {
-  try {
-    localStorage.setItem(LS_KEY, JSON.stringify(all));
-  } catch {
-    /* storage unavailable */
-  }
-}
-
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function fromRow(row: any): FieldBoundary | null {
+type Row = Record<string, any>;
+
+const one = <T,>(x: T | T[] | null | undefined): T | undefined => (Array.isArray(x) ? x[0] : x ?? undefined);
+
+function fromRow(row: Row): FieldBoundary | null {
   const ring = row?.geometry?.coordinates?.[0] as LonLat[] | undefined;
-  if (!ring || ring.length < 4) return null;
+  const ghfaNumber = one<Row>(one<Row>(row.farms)?.farmers)?.ghfa_number as number | undefined;
+  if (!ring || ring.length < 4 || ghfaNumber === undefined) return null;
   return {
-    farmerId: uuidToGhfa(row.farmer_id),
+    farmerId: formatGhfa(ghfaNumber),
     ring,
-    areaHa: Number(row.area_ha) || 0,
-    centroid: { lat: Number(row.centroid_lat), lon: Number(row.centroid_lon) },
+    areaHa: Math.round(ringAreaHa(ring) * 100) / 100,
+    centroid: ringCentroid(ring),
     source: row.source,
     kmlFilename: row.kml_filename ?? undefined,
     kmlName: row.kml_name ?? undefined,
@@ -155,61 +142,56 @@ function fromRow(row: any): FieldBoundary | null {
   };
 }
 
+async function farmIdFor(farmerGhfaId: string): Promise<string> {
+  const num = extractGhfaNumber(farmerGhfaId);
+  if (num === null) throw new Error(`Unknown farmer id: ${farmerGhfaId}`);
+  const { data, error } = await supabase
+    .from('farms')
+    .select('id, farmers!inner(ghfa_number)')
+    .eq('farmers.ghfa_number', num)
+    .maybeSingle();
+  if (error) throw new Error(`Finding farm: ${error.message}`);
+  if (!data) throw new Error(`${farmerGhfaId} has no farm record to map`);
+  return data.id as string;
+}
+
 export const fieldBoundaryService = {
-  /** All boundaries keyed by farmer id. Supabase wins; LocalStorage fills gaps / offline. */
+  /** All boundaries keyed by farmer id. */
   async getAll(): Promise<Record<string, FieldBoundary>> {
-    const local = readLocal();
-    try {
-      const { data, error } = await supabase.from('field_boundaries').select('*');
-      if (error) throw error;
-      const merged = { ...local };
-      for (const row of data || []) {
-        const b = fromRow(row);
-        if (b) merged[b.farmerId] = b;
-      }
-      return merged;
-    } catch (err) {
-      console.warn('field_boundaries unavailable, using local cache:', err);
-      return local;
+    const { data, error } = await supabase
+      .from('field_boundaries')
+      .select('*, farms(farmers(ghfa_number))');
+    if (error) throw new Error(`Loading field maps: ${error.message}`);
+    const out: Record<string, FieldBoundary> = {};
+    for (const row of data ?? []) {
+      const b = fromRow(row as Row);
+      if (b) out[b.farmerId] = b;
     }
+    return out;
   },
 
-  async save(boundary: FieldBoundary, updatedBy = 'Central System Admin'): Promise<{ remote: boolean }> {
-    const all = readLocal();
-    all[boundary.farmerId] = boundary;
-    writeLocal(all);
-    try {
-      const { error } = await supabase.from('field_boundaries').upsert(
-        {
-          farmer_id: ghfaToUuid(boundary.farmerId),
-          geometry: { type: 'Polygon', coordinates: [boundary.ring] },
-          area_ha: boundary.areaHa,
-          centroid_lat: boundary.centroid.lat,
-          centroid_lon: boundary.centroid.lon,
-          source: boundary.source,
-          kml_filename: boundary.kmlFilename ?? null,
-          kml_name: boundary.kmlName ?? null,
-          updated_by: updatedBy,
-          updated_at: boundary.updatedAt,
-        },
-        { onConflict: 'farmer_id' }
-      );
-      if (error) throw error;
-      return { remote: true };
-    } catch (err) {
-      console.warn('Boundary saved locally only (Supabase write failed):', err);
-      return { remote: false };
-    }
+  /** Saves (or replaces) the farm's boundary. Throws if the write fails. */
+  async save(boundary: FieldBoundary): Promise<void> {
+    const farmId = await farmIdFor(boundary.farmerId);
+    const { data: auth } = await supabase.auth.getUser();
+    const { error } = await supabase.from('field_boundaries').upsert(
+      {
+        farm_id: farmId,
+        geometry: { type: 'Polygon', coordinates: [boundary.ring] },
+        source: boundary.source,
+        kml_filename: boundary.kmlFilename ?? null,
+        kml_name: boundary.kmlName ?? null,
+        updated_by: auth.user?.id ?? null,
+        updated_at: boundary.updatedAt,
+      },
+      { onConflict: 'farm_id' }
+    );
+    if (error) throw new Error(`Saving field map: ${error.message}`);
   },
 
-  async remove(farmerId: string): Promise<void> {
-    const all = readLocal();
-    delete all[farmerId];
-    writeLocal(all);
-    try {
-      await supabase.from('field_boundaries').delete().eq('farmer_id', ghfaToUuid(farmerId));
-    } catch (err) {
-      console.warn('Boundary delete failed remotely:', err);
-    }
+  async remove(farmerGhfaId: string): Promise<void> {
+    const farmId = await farmIdFor(farmerGhfaId);
+    const { error } = await supabase.from('field_boundaries').delete().eq('farm_id', farmId);
+    if (error) throw new Error(`Removing field map: ${error.message}`);
   },
 };

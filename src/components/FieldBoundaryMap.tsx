@@ -89,7 +89,11 @@ export default function FieldBoundaryMap({
   const selectedBoundary = boundaries[selectedFarmerId];
 
   const reload = useCallback(async () => {
-    setBoundaries(await fieldBoundaryService.getAll());
+    try {
+      setBoundaries(await fieldBoundaryService.getAll());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not load field maps.');
+    }
   }, []);
 
   useEffect(() => {
@@ -253,7 +257,13 @@ export default function FieldBoundaryMap({
       kmlFilename: selectedBoundary?.kmlFilename,
       kmlName: selectedBoundary?.kmlName,
     });
-    const { remote } = await fieldBoundaryService.save(boundary);
+    try {
+      await fieldBoundaryService.save(boundary);
+    } catch (err) {
+      setBusy(false);
+      toast.error(err instanceof Error ? err.message : 'Could not save the field map.');
+      return;
+    }
     (layer as any).pm?.disable();
     if (draftRef.current) {
       mapRef.current?.removeLayer(draftRef.current);
@@ -264,18 +274,20 @@ export default function FieldBoundaryMap({
     lastFitKey.current = '';
     setBusy(false);
     onBoundaryChanged?.(selectedFarmerId, boundary);
-    toast.success(
-      remote
-        ? `Boundary saved — ${boundary.areaHa.toFixed(2)} ha`
-        : `Boundary saved locally — ${boundary.areaHa.toFixed(2)} ha (Supabase sync pending)`
-    );
+    toast.success(`Field map saved: ${boundary.areaHa.toFixed(2)} ha`);
   };
 
   const removeBoundary = async () => {
     if (!selected || !selectedBoundary) return;
     if (!window.confirm(`Remove the mapped boundary for ${selected.farmer.fullName} (${selected.farmer.id})?`)) return;
     setBusy(true);
-    await fieldBoundaryService.remove(selectedFarmerId);
+    try {
+      await fieldBoundaryService.remove(selectedFarmerId);
+    } catch (err) {
+      setBusy(false);
+      toast.error(err instanceof Error ? err.message : 'Could not remove the field map.');
+      return;
+    }
     setBoundaries((prev) => {
       const next = { ...prev };
       delete next[selectedFarmerId];
@@ -283,7 +295,7 @@ export default function FieldBoundaryMap({
     });
     setBusy(false);
     onBoundaryChanged?.(selectedFarmerId, null);
-    toast.success('Boundary removed');
+    toast.success('Field map removed');
   };
 
   // ── KML upload ────────────────────────────────────────────────────────────
@@ -305,7 +317,7 @@ export default function FieldBoundaryMap({
       kmlFilename: filename,
       kmlName: match.name || undefined,
     });
-    const { remote } = await fieldBoundaryService.save(boundary);
+    await fieldBoundaryService.save(boundary);
     setBoundaries((prev) => ({ ...prev, [profile.farmer.id]: boundary }));
     lastFitKey.current = '';
     onBoundaryChanged?.(profile.farmer.id, boundary);
@@ -313,7 +325,7 @@ export default function FieldBoundaryMap({
       polys.length > 1 && !keys.includes(norm(match.name))
         ? ` (${polys.length} polygons in file, none named for this farmer; used the first)`
         : '';
-    return { boundary, remote, label: match.name || filename, multi };
+    return { boundary, label: match.name || filename, multi };
   };
 
   const handleKml = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -324,7 +336,7 @@ export default function FieldBoundaryMap({
     try {
       const r = await applyKml(await file.text(), file.name, selected);
       toast.success(
-        `Imported "${r.label}" — ${r.boundary.areaHa.toFixed(2)} ha${r.multi}${r.remote ? '' : ' · saved locally, Supabase sync pending'}`
+        `Imported "${r.label}" — ${r.boundary.areaHa.toFixed(2)} ha${r.multi}`
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not read KML file.');
@@ -341,7 +353,7 @@ export default function FieldBoundaryMap({
     setBusy(true);
     try {
       const r = await applyKml(await demo.load(), demo.filename, selected);
-      toast.success(`Demo "${demo.label}" loaded for ${selected.farmer.id} — ${r.boundary.areaHa.toFixed(2)} ha${r.remote ? '' : ' · saved locally'}`);
+      toast.success(`Demo "${demo.label}" loaded for ${selected.farmer.id} — ${r.boundary.areaHa.toFixed(2)} ha`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not load demo KML.');
     } finally {
@@ -360,13 +372,11 @@ export default function FieldBoundaryMap({
     }
     setBusy(true);
     let ok = 0;
-    let local = 0;
     for (let i = 0; i < profiles.length; i++) {
       const demo = DEMO_KMLS[i % DEMO_KMLS.length];
       try {
-        const r = await applyKml(await demo.load(), demo.filename, profiles[i]);
+        await applyKml(await demo.load(), demo.filename, profiles[i]);
         ok++;
-        if (!r.remote) local++;
       } catch (err) {
         console.warn(`Demo KML failed for ${profiles[i].farmer.id}:`, err);
       }
@@ -374,7 +384,7 @@ export default function FieldBoundaryMap({
     setBusy(false);
     setScope('all');
     toast.success(
-      `Demo boundaries assigned to ${ok} of ${profiles.length} farmers${local ? ` · ${local} saved locally only` : ''}` +
+      `Demo boundaries assigned to ${ok} of ${profiles.length} farmers` +
         (profiles.length > DEMO_KMLS.length ? ` (${DEMO_KMLS.length} demo files, so some are reused)` : '')
     );
   };
@@ -429,6 +439,7 @@ export default function FieldBoundaryMap({
             >
               <Pencil className="w-3.5 h-3.5" /> {selectedBoundary ? 'Edit boundary' : 'Draw boundary'}
             </button>
+            {DEMO_KMLS.length > 0 && (
             <select
               aria-label="Load a demo KML for the selected farmer"
               disabled={!selected || busy}
@@ -443,6 +454,8 @@ export default function FieldBoundaryMap({
                 </option>
               ))}
             </select>
+            )}
+            {DEMO_KMLS.length > 0 && (
             <button
               type="button"
               disabled={!profiles.length || busy}
@@ -452,6 +465,7 @@ export default function FieldBoundaryMap({
             >
               Demo: all farmers
             </button>
+            )}
             {selectedBoundary && (
               <button
                 type="button"

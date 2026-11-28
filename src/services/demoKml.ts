@@ -15,7 +15,8 @@ export interface DemoKml {
   load: () => Promise<string>;
 }
 
-export const DEMO_KMLS: DemoKml[] = Object.entries(modules)
+/** Test data for development builds only. Empty in production so real users never see it. */
+export const DEMO_KMLS: DemoKml[] = (import.meta.env.DEV ? Object.entries(modules) : [])
   .map(([path, load]) => {
     const filename = path.split('/').pop() as string;
     return { filename, label: filename.replace(/\.kml$/i, '').replace(/_/g, ' '), load };
