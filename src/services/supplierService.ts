@@ -68,8 +68,25 @@ export interface SupplierSupply extends SupplyRecord {
   farmerName: string;
 }
 
+export type ReliabilityBand = 'Reliable' | 'Fair' | 'Poor' | 'New';
+
+/** How well a supplier delivers once a farmer has said yes. Calculated by the database, never typed in. */
+export interface SupplierReliability {
+  supplierId: string;
+  band: ReliabilityBand;
+  /** Orders a farmer accepted. */
+  acceptedCount: number;
+  deliveredCount: number;
+  /** Orders the supplier withdrew after the farmer had accepted. */
+  withdrawnCount: number;
+  /** Share of deliveries made within 14 days of acceptance, or null when there is nothing to measure yet. */
+  onTimePct: number | null;
+}
+
 export interface FarmerSupplyOffer extends SupplyRecord {
   supplierName: string;
+  supplierReliability: ReliabilityBand;
+  supplierDeliveredCount: number;
 }
 
 export interface ProfileViewer {
@@ -93,6 +110,7 @@ export interface SupplierAccount {
   contactPhone: string | null;
   approved: boolean;
   createdAt: string;
+  reliability?: SupplierReliability;
 }
 
 /** Shape returned by the supplier_farm_report database function. */
@@ -301,7 +319,12 @@ export async function listMyOffers(): Promise<FarmerSupplyOffer[]> {
     .select('*')
     .order('offered_on', { ascending: false });
   fail('Loading your offers', error);
-  return (data ?? []).map((r: Row) => ({ ...toSupply(r), supplierName: r.supplier_name }));
+  return (data ?? []).map((r: Row) => ({
+    ...toSupply(r),
+    supplierName: r.supplier_name,
+    supplierReliability: (r.supplier_reliability ?? 'New') as ReliabilityBand,
+    supplierDeliveredCount: num(r.supplier_delivered_count),
+  }));
 }
 
 export async function respondToOffer(supplyId: string, accept: boolean): Promise<void> {
@@ -324,6 +347,26 @@ export async function listMyViewers(): Promise<ProfileViewer[]> {
   }));
 }
 
+// ── reliability ─────────────────────────────────────────────────────────────
+function toReliability(r: Row): SupplierReliability {
+  const timed = num(r.timed_count);
+  return {
+    supplierId: r.supplier_id,
+    band: r.band,
+    acceptedCount: num(r.accepted_count),
+    deliveredCount: num(r.delivered_count),
+    withdrawnCount: num(r.withdrawn_after_accept_count),
+    onTimePct: timed > 0 ? Math.round((num(r.on_time_count) / timed) * 100) : null,
+  };
+}
+
+/** The supplier sees their own row; the team sees every supplier's. */
+export async function listReliability(): Promise<Record<string, SupplierReliability>> {
+  const { data, error } = await supabase.from('supplier_reliability').select('*');
+  fail('Loading delivery records', error);
+  return Object.fromEntries((data ?? []).map((r: Row) => [r.supplier_id, toReliability(r)]));
+}
+
 // ── admin: supplier accounts ────────────────────────────────────────────────
 export async function listSupplierAccounts(): Promise<SupplierAccount[]> {
   const { data, error } = await supabase
@@ -331,6 +374,7 @@ export async function listSupplierAccounts(): Promise<SupplierAccount[]> {
     .select('id, name, contact_email, contact_phone, approved, created_at')
     .order('created_at', { ascending: false });
   fail('Loading suppliers', error);
+  const reliability = await listReliability();
   return (data ?? []).map((r: Row) => ({
     id: r.id,
     name: r.name,
@@ -338,6 +382,7 @@ export async function listSupplierAccounts(): Promise<SupplierAccount[]> {
     contactPhone: r.contact_phone,
     approved: Boolean(r.approved),
     createdAt: r.created_at,
+    reliability: reliability[r.id],
   }));
 }
 
@@ -354,6 +399,7 @@ export async function getMySupplierAccount(): Promise<SupplierAccount | null> {
     .maybeSingle();
   fail('Loading your account', error);
   if (!data) return null;
+  const reliability = await listReliability();
   return {
     id: data.id,
     name: data.name,
@@ -361,5 +407,6 @@ export async function getMySupplierAccount(): Promise<SupplierAccount | null> {
     contactPhone: data.contact_phone,
     approved: Boolean(data.approved),
     createdAt: data.created_at,
+    reliability: reliability[data.id],
   };
 }

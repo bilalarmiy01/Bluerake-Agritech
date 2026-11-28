@@ -12,6 +12,7 @@ import {
 import type { RiskBand, SupplierRiskAssessment } from '../../types';
 import { dateText, firstName, ghs } from '../../lib/format';
 import { BAND_STYLES } from '../shared/RiskBandBadge';
+import ReliabilityBadge from '../shared/ReliabilityBadge';
 
 const BAND_MEANING: Record<RiskBand, { headline: string; detail: string }> = {
   Low: {
@@ -279,7 +280,13 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
                 <li key={o.supplyId} className="bg-white border border-gray-200 rounded-xl p-5">
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
-                      <p className="font-semibold text-gray-900">{o.supplierName}</p>
+                      <p className="font-semibold text-gray-900 flex flex-wrap items-center gap-2">
+                        {o.supplierName}
+                        <ReliabilityBadge band={o.supplierReliability} />
+                        {o.supplierDeliveredCount > 0 && (
+                          <span className="text-xs font-normal text-gray-500">{o.supplierDeliveredCount} delivered</span>
+                        )}
+                      </p>
                       <p className="text-xs text-gray-500">
                         {o.state === 'offered' && `Offered on ${dateText(o.offeredOn)}`}
                         {o.state === 'accepted' && 'You accepted this offer. Waiting for delivery.'}

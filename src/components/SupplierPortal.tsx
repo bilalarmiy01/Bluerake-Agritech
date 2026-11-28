@@ -13,6 +13,7 @@ import RiskBandBadge, { BAND_STYLES } from './shared/RiskBandBadge';
 import ReportDialog from './supplier/ReportDialog';
 import OfferDialog from './supplier/OfferDialog';
 import SuppliesTab from './supplier/SuppliesTab';
+import ReliabilityBadge from './shared/ReliabilityBadge';
 
 const BANDS: RiskBand[] = ['Low', 'Medium', 'High'];
 
@@ -99,6 +100,22 @@ const SupplierPortal: React.FC = () => {
       <div className="max-w-6xl mx-auto px-4 py-8">
         <h1 className="text-2xl md:text-3xl font-bold text-gray-900">{account.name}</h1>
         <p className="text-gray-600">Find farmers who are likely to repay, and supply them inputs on credit.</p>
+
+        {account.reliability && (
+          <div className="mt-3 inline-flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-700">
+            <span>Your delivery record:</span>
+            <ReliabilityBadge band={account.reliability.band} />
+            <span className="text-xs text-gray-500">
+              {account.reliability.band === 'New'
+                ? 'Farmers see you as new until you have delivered 3 accepted orders.'
+                : `${account.reliability.deliveredCount} of ${account.reliability.acceptedCount} accepted orders delivered` +
+                  (account.reliability.onTimePct !== null ? ` · ${account.reliability.onTimePct}% on time` : '')}
+            </span>
+            <span className="text-xs text-gray-400" title="Delivering within 14 days of a farmer accepting counts as on time. Withdrawing an order after a farmer has accepted it counts against you.">
+              How is this worked out?
+            </span>
+          </div>
+        )}
 
         <div className="mt-6 border-b border-gray-200 flex gap-6" role="tablist">
           {(['farmers', 'supplies'] as const).map((t) => (

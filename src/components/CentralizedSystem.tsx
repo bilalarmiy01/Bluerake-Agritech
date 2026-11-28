@@ -13,6 +13,7 @@ import RiskAssessment from './RiskAssessment';
 import DemoPlotManagement from './DemoPlotManagement';
 import ReportDialog from './supplier/ReportDialog';
 import RiskBandBadge from './shared/RiskBandBadge';
+import ReliabilityBadge from './shared/ReliabilityBadge';
 
 type Module = 'farmers' | 'rate' | 'suppliers' | 'benchmarks';
 
@@ -115,7 +116,7 @@ const CentralizedSystem: React.FC = () => {
           </button>
         </div>
 
-        <div className="mt-6 flex gap-2 overflow-x-auto border-b border-gray-200" role="tablist">
+        <div className="mt-6 flex gap-2 overflow-x-auto overflow-y-hidden border-b border-gray-200" role="tablist">
           {tabs.map(({ id, label, icon: Icon, badge }) => (
             <button
               key={id}
@@ -279,6 +280,16 @@ const CentralizedSystem: React.FC = () => {
                         <p className="text-xs text-gray-500">
                           {[s.contactEmail, s.contactPhone].filter(Boolean).join(' · ')} · signed up {dateText(s.createdAt)}
                         </p>
+                        {s.reliability && (
+                          <p className="mt-1 text-xs text-gray-600 flex flex-wrap items-center gap-2">
+                            <ReliabilityBadge band={s.reliability.band} />
+                            {s.reliability.acceptedCount === 0
+                              ? 'No accepted orders yet'
+                              : `${s.reliability.deliveredCount} of ${s.reliability.acceptedCount} accepted orders delivered` +
+                                (s.reliability.withdrawnCount ? ` · ${s.reliability.withdrawnCount} withdrawn after acceptance` : '') +
+                                (s.reliability.onTimePct !== null ? ` · ${s.reliability.onTimePct}% on time` : '')}
+                          </p>
+                        )}
                       </div>
                       <div className="flex items-center gap-3">
                         <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${s.approved ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
