@@ -1,30 +1,36 @@
-// Central Intelligence Service: registration, evidence, and the supplier risk rating.
+// Central Intelligence Service: registration, farms, evidence, and the supplier risk rating.
 //
-// Flow: Farmer registers (GHFA id assigned by the database) -> BlueRake admin adds
-// soil, satellite and extension evidence -> a Low / Medium / High rating is issued
-// -> input suppliers browse and supply -> supply and repayment feed the next rating.
+// Flow: Farmer registers (GHFA id assigned by the database) and adds their farms -> a BlueRake
+// admin adds soil, satellite and extension evidence to EACH farm and rates it -> the farmer's
+// overall rating is derived from their rated farms -> input suppliers browse and supply ->
+// supply and repayment feed the next rating.
 //
-// Persistence is Supabase only (see farmRepository.ts). There is no local copy,
-// so there is exactly one record of every farmer and rating.
+// Persistence is Supabase only (see farmRepository.ts). There is no local copy, so there is
+// exactly one record of every farmer, farm and rating.
 
 import type {
   AdminAugmentationData,
   DemoPlot,
+  FarmInput,
+  FarmProfile,
   Farmer,
-  FarmSenseSoilData,
+  OverallRating,
   SupplierRiskAssessment,
 } from '../types';
 import { riskAssessmentEngine, type RawFarmParameters } from './riskAssessmentEngine';
 import {
   addBaselineSoilTest,
   addDemoPlot as repoAddDemoPlot,
+  deleteFarm as repoDeleteFarm,
   listDemoPlots,
   loadAllFarmers,
   loadFarmerByGhfaNumber,
   loadMyFarmer,
+  loadOverallRatings,
   loadRepaymentSummaries,
   loadRiskBands,
-  saveFarmer,
+  saveFarm,
+  savePerson,
   saveRating,
   type FarmerParts,
   type RepaymentSummary,
@@ -47,21 +53,15 @@ export interface SupplyHistory {
 }
 
 export interface FarmerIntelligenceProfile {
+  /** The person with their largest farm merged in. */
   farmer: Farmer;
-  farmSenseData?: FarmSenseSoilData;
-  /** Present only once an extension review exists. */
-  demoPlotComparison?: {
-    farmerYield: number;
-    benchmarkYield: number;
-    performanceRatio: number;
-  };
+  /** Every farm, largest first, each with its own evidence and rating. */
+  farms: FarmProfile[];
+  /** Calculated by the database from the farms' latest ratings. Absent until a farm is rated. */
+  overall?: OverallRating;
+  /** The overall rating shaped like a farm rating, for list screens and the farmer's dashboard. */
   riskAssessment?: SupplierRiskAssessment;
   supplyHistory: SupplyHistory;
-  /** Present only once a satellite observation exists. */
-  weatherRisk?: {
-    droughtRisk: 'low' | 'medium' | 'high';
-    floodRisk: 'low' | 'medium' | 'high';
-  };
 }
 
 function toSupplyHistory(r?: RepaymentSummary): SupplyHistory {
@@ -76,36 +76,73 @@ function toSupplyHistory(r?: RepaymentSummary): SupplyHistory {
   };
 }
 
-function toProfile(parts: FarmerParts, repayments: Record<string, RepaymentSummary>): FarmerIntelligenceProfile {
-  const { farmer, soil, assessment } = parts;
-  const aug = farmer.extendedData?.adminAugmentation;
+/**
+ * The overall rating, shaped like a farm rating. The score, band, limit and period come from
+ * the database. The factor values are averaged here, with the same size weights, only so the
+ * farmer's strengths and focus areas can be shown; they do not feed back into any score.
+ */
+export function overallAssessment(farms: FarmProfile[], overall?: OverallRating): SupplierRiskAssessment | undefined {
+  if (!overall) return undefined;
+  const rated = farms.filter((f) => f.riskAssessment);
+  const factors: Record<string, number> = {};
+  const keys = new Set(rated.flatMap((f) => Object.keys(f.riskAssessment!.factors)));
+  for (const key of keys) {
+    let sum = 0;
+    let weight = 0;
+    for (const f of rated) {
+      const value = (f.riskAssessment!.factors as Record<string, number | undefined>)[key];
+      if (value === undefined) continue;
+      const w = f.riskAssessment!.farmSizeHa || 1;
+      sum += value * w;
+      weight += w;
+    }
+    if (weight > 0) factors[key] = sum / weight;
+  }
   return {
-    farmer,
-    farmSenseData: soil,
-    demoPlotComparison: aug
-      ? {
-          farmerYield: aug.demoPlotData.farmerExpectedYield,
-          benchmarkYield: aug.demoPlotData.benchmarkYield,
-          performanceRatio: aug.demoPlotData.performanceRatio,
-        }
-      : undefined,
-    riskAssessment: assessment,
-    supplyHistory: toSupplyHistory(farmer.dbId ? repayments[farmer.dbId] : undefined),
-    weatherRisk: aug
-      ? { droughtRisk: aug.earthObservation.droughtRisk, floodRisk: aug.earthObservation.floodRisk }
-      : undefined,
+    score: overall.score,
+    riskLevel: overall.riskLevel,
+    defaultProbability: estimateDefaultProbability(overall.score, factors.farmerPerformance),
+    profitCapacity: overall.profitCapacity,
+    recommendedCreditLimit: overall.recommendedCreditLimit,
+    recommendedRepaymentPeriod: overall.recommendedRepaymentPeriod,
+    // With one farm these are that farm's notes; with several, screens show each farm's notes under its name.
+    recommendations: rated.length === 1 ? rated[0].riskAssessment!.recommendations : [],
+    factors: factors as SupplierRiskAssessment['factors'],
+    modelVersion: RATING_MODEL_VERSION,
+    created_at: overall.assessedAt,
   };
 }
 
-class CentralIntelligenceService {
-  private async repayments(): Promise<Record<string, RepaymentSummary>> {
-    return loadRepaymentSummaries();
+function toProfile(
+  parts: FarmerParts,
+  repayments: Record<string, RepaymentSummary>,
+  overalls: Record<string, OverallRating>
+): FarmerIntelligenceProfile {
+  const dbId = parts.farmer.dbId;
+  const overall = dbId ? overalls[dbId] : undefined;
+  const farmer = parts.farmer;
+  if (farmer.extendedData) {
+    farmer.extendedData.registrationStatus = overall ? 'rated' : 'pending_review';
   }
+  return {
+    farmer,
+    farms: parts.farms,
+    overall,
+    riskAssessment: overallAssessment(parts.farms, overall),
+    supplyHistory: toSupplyHistory(dbId ? repayments[dbId] : undefined),
+  };
+}
 
+const EMPTY_PREVIOUS_CROPS = {
+  cocoa: false, maize: false, rice: false, cassava: false,
+  yam: false, plantain: false, groundnuts: false, oilPalm: false,
+};
+
+class CentralIntelligenceService {
   // ── registration ──────────────────────────────────────────────────────────
   /**
-   * Registers a farmer. The GHFA id is assigned by the database (an identity
-   * column), so two simultaneous registrations can never receive the same id.
+   * Registers a farmer and their first farm ("Main farm"). The GHFA id is assigned by the
+   * database (an identity column), so two simultaneous registrations can never get the same id.
    * A signed-in farmer registers themselves; an admin registers on a farmer's behalf.
    */
   async registerFarmer(input: Partial<Farmer>): Promise<Farmer> {
@@ -153,10 +190,7 @@ class CentralIntelligenceService {
         },
         cropManagement: input.extendedData?.cropManagement || {
           practicesCropRotation: false,
-          previousCrops: {
-            cocoa: false, maize: false, rice: false, cassava: false,
-            yam: false, plantain: false, groundnuts: false, oilPalm: false,
-          },
+          previousCrops: { ...EMPTY_PREVIOUS_CROPS },
         },
         inputAccess: input.extendedData?.inputAccess || {
           qualitySeeds: false, fertilizer: false, tools: false, subsidies: false,
@@ -174,53 +208,118 @@ class CentralIntelligenceService {
       },
     };
 
-    const saved = await saveFarmer(draft, {
+    const person = await savePerson(draft, {
       selfUserId: session.role === 'farmer' ? session.userId : null,
+    });
+    const ext = draft.extendedData!;
+    const farmId = await saveFarm(person.dbId, {
+      name: 'Main farm',
+      sizeHa: draft.farmSize,
+      region: draft.location.region,
+      district: draft.location.district,
+      community: draft.location.community ?? '',
+      agroEcologicalZone: draft.location.agroEcologicalZone,
+      landTenure: ext.landTenure,
+      primaryCrop: ext.primaryCrop ?? '',
+      irrigationAccess: draft.irrigationAccess,
+      mechanisationAccess: draft.mechanisationAccess,
+      practicesCropRotation: ext.cropManagement.practicesCropRotation,
+      qualitySeeds: ext.inputAccess.qualitySeeds,
+      fertilizerAccess: ext.inputAccess.fertilizer,
+      tools: ext.inputAccess.tools,
+      subsidies: ext.inputAccess.subsidies,
+      roadAccess: ext.infrastructure.roadAccess,
+      storageFacilities: ext.infrastructure.storageFacilities,
+      previousCrops: ext.cropManagement.previousCrops,
+      latitude: draft.location.latitude || undefined,
+      longitude: draft.location.longitude || undefined,
     });
     // Only record a baseline soil test when the person actually gave soil answers.
     if (input.extendedData?.soilData) {
-      await addBaselineSoilTest(saved.farmId, draft);
+      await addBaselineSoilTest(farmId, draft);
     }
-    const created = await loadFarmerByGhfaNumber(saved.ghfaNumber);
+    const created = await loadFarmerByGhfaNumber(person.ghfaNumber);
     if (!created) throw new Error('Registered, but the new record could not be read back.');
     return created.farmer;
   }
 
-  async updateFarmerData(farmerId: string, updates: Partial<Farmer>): Promise<void> {
-    const profile = await this.getFarmerProfile(farmerId);
-    if (!profile) throw new Error(`Farmer not found: ${normalizeGhfaId(farmerId)}`);
-    await saveFarmer({ ...profile.farmer, ...updates, id: profile.farmer.id, dbId: profile.farmer.dbId });
+  // ── farms ─────────────────────────────────────────────────────────────────
+  private async ownerDbId(farmerGhfaId?: string): Promise<string> {
+    if (farmerGhfaId) {
+      const profile = await this.getFarmerProfile(farmerGhfaId);
+      if (!profile?.farmer.dbId) throw new Error(`Farmer not found: ${normalizeGhfaId(farmerGhfaId)}`);
+      return profile.farmer.dbId;
+    }
+    const mine = await this.getMyProfile();
+    if (!mine?.farmer.dbId) throw new Error('Register your profile before adding a farm.');
+    return mine.farmer.dbId;
+  }
+
+  /** Adds a farm to the signed-in farmer, or to the named farmer when an admin calls this. */
+  async addFarm(input: FarmInput, farmerGhfaId?: string): Promise<string> {
+    return saveFarm(await this.ownerDbId(farmerGhfaId), { ...input, id: undefined });
+  }
+
+  /** Changes a farm's details. Its rating stays as it was until the team reviews the farm again. */
+  async updateFarm(input: FarmInput & { id: string }): Promise<void> {
+    // An update does not need the owner: the database decides who may change the farm.
+    await saveFarm('', input);
+  }
+
+  async deleteFarm(farmId: string): Promise<void> {
+    await repoDeleteFarm(farmId);
   }
 
   // ── reads ─────────────────────────────────────────────────────────────────
+  private async context(): Promise<{
+    repayments: Record<string, RepaymentSummary>;
+    overalls: Record<string, OverallRating>;
+  }> {
+    const [repayments, overalls] = await Promise.all([loadRepaymentSummaries(), loadOverallRatings()]);
+    return { repayments, overalls };
+  }
+
   async getAllFarmers(): Promise<FarmerIntelligenceProfile[]> {
-    const [parts, repayments] = await Promise.all([loadAllFarmers(), this.repayments()]);
-    return parts.map((p) => toProfile(p, repayments));
+    const [parts, ctx] = await Promise.all([loadAllFarmers(), this.context()]);
+    return parts.map((p) => toProfile(p, ctx.repayments, ctx.overalls));
   }
 
   async getFarmerProfile(farmerId: string): Promise<FarmerIntelligenceProfile | undefined> {
     const num = extractGhfaNumber(farmerId);
     if (num === null) return undefined;
-    const [parts, repayments] = await Promise.all([loadFarmerByGhfaNumber(num), this.repayments()]);
-    return parts ? toProfile(parts, repayments) : undefined;
+    const [parts, ctx] = await Promise.all([loadFarmerByGhfaNumber(num), this.context()]);
+    return parts ? toProfile(parts, ctx.repayments, ctx.overalls) : undefined;
   }
 
   /** The signed-in farmer's own profile, or undefined if they have not registered yet. */
   async getMyProfile(): Promise<FarmerIntelligenceProfile | undefined> {
     const session = await getSessionInfo();
     if (!session) return undefined;
-    const [parts, repayments] = await Promise.all([loadMyFarmer(session.userId), this.repayments()]);
-    return parts ? toProfile(parts, repayments) : undefined;
+    const [parts, ctx] = await Promise.all([loadMyFarmer(session.userId), this.context()]);
+    return parts ? toProfile(parts, ctx.repayments, ctx.overalls) : undefined;
+  }
+
+  /** Every farm of every farmer, for the team's rating and mapping tools. */
+  async getAllFarms(): Promise<FarmProfile[]> {
+    const farmers = await this.getAllFarmers();
+    return farmers.flatMap((p) => p.farms);
+  }
+
+  async getFarmProfile(farmId: string): Promise<FarmProfile | undefined> {
+    return (await this.getAllFarms()).find((f) => f.farmId === farmId);
   }
 
   // ── the rating ────────────────────────────────────────────────────────────
   /**
-   * Combines the farmer's own answers, the admin's evidence and (when it exists)
-   * the supply and repayment record into a score and a Low / Medium / High band.
+   * Combines the farmer's own answers, the team's evidence for this farm (soil test, satellite
+   * observation, extension review) and the farmer's supply and repayment record into a score
+   * from 0 to 100 and a Low / Medium / High band.
    *
-   * Repayment feedback: once a farmer has at least one resolved supply
-   * (repaid in full or defaulted), the share repaid moves the score by up to
-   * +/-10 points and is stored as the `repaymentRecord` factor.
+   * Repayment feedback: once a farmer has at least one resolved supply (repaid in full or
+   * defaulted), the share repaid moves the score by up to +/-10 points and is stored as the
+   * `repaymentRecord` factor. The same record applies to every one of their farms.
+   *
+   * `farmer` is the person merged with ONE farm (FarmProfile.farmer).
    */
   calculateCombinedAssessmentPreview(
     farmer: Farmer,
@@ -232,9 +331,8 @@ class CentralIntelligenceService {
     const tenureType: RawFarmParameters['tenureType'] =
       tenureRaw === 'owned' ? 'owner' : tenureRaw === 'lease' ? 'lease' : 'abunu';
 
-    // NOT YET COLLECTED by the app and fixed to neutral values: labour source,
-    // temperature trend, distance to market. accessToInsurance is approximated by
-    // the farmer's savings. Capture these at registration to remove the guesses.
+    // NOT YET COLLECTED by the app and fixed to neutral values: labour source, temperature
+    // trend, distance to market. accessToInsurance is approximated by the farmer's savings.
     const riskParameters: RawFarmParameters = {
       farmerId: farmer.id,
       experience: farmer.farmingExperience || 5,
@@ -342,24 +440,25 @@ class CentralIntelligenceService {
       recommendations,
       factors,
       modelVersion: RATING_MODEL_VERSION,
+      farmSizeHa: farmer.farmSize,
       created_at: new Date().toISOString(),
     };
   }
 
   /**
-   * Saves the admin's evidence (soil test, satellite observation, extension review)
-   * and issues a new rating. All of it is written in one database transaction.
+   * Saves the evidence for ONE farm (soil test, satellite observation, extension review) and
+   * issues a new rating for it. All of it is written in one database transaction.
    */
   async saveAdminAugmentation(
-    farmerId: string,
+    farmId: string,
     augmentation: AdminAugmentationData,
     manualRiskOverrides?: Partial<SupplierRiskAssessment>
-  ): Promise<{ profile: FarmerIntelligenceProfile; assessment: SupplierRiskAssessment }> {
-    const profile = await this.requireProfile(farmerId);
-    const farmer = profile.farmer;
-    const repayment = profile.farmer.dbId ? (await this.repayments())[profile.farmer.dbId] : undefined;
+  ): Promise<{ farm: FarmProfile; assessment: SupplierRiskAssessment }> {
+    const farm = await this.requireFarm(farmId);
+    const { repayments } = await this.context();
+    const repayment = farm.farmer.dbId ? repayments[farm.farmer.dbId] : undefined;
 
-    const calculated = this.calculateCombinedAssessmentPreview(farmer, augmentation, repayment);
+    const calculated = this.calculateCombinedAssessmentPreview(farm.farmer, augmentation, repayment);
     const assessment: SupplierRiskAssessment = {
       ...calculated,
       ...manualRiskOverrides,
@@ -368,7 +467,7 @@ class CentralIntelligenceService {
 
     const today = new Date().toISOString().split('T')[0];
     const { earthObservation: eo, soilScience: soil, demoPlotData: dp } = augmentation;
-    await saveRating(farmer.dbId!, {
+    await saveRating(farmId, {
       season: currentSeason(),
       soilTest: {
         testedOn: soil.labReportDate || today,
@@ -384,15 +483,15 @@ class CentralIntelligenceService {
         fertilityScore: soil.soilFertilityScore,
         fertilizerRecommendation: soil.fertilizerRecommendation || null,
         cropSuitability: [
-          { crop: farmer.extendedData?.primaryCrop || 'Maize', score: soil.soilFertilityScore },
+          { crop: farm.farmer.extendedData?.primaryCrop || 'Maize', score: soil.soilFertilityScore },
         ],
         // Indicative plan scaled to farm size; replace with the lab's plan when available.
         fertilizerPlan: [
           {
             product: soil.fertilizerRecommendation || 'NPK 15-15-15 + Urea',
-            quantity: Math.round(farmer.farmSize * 4),
+            quantity: Math.round(farm.farmer.farmSize * 4),
             timing: 'Split application at planting and 4 weeks after emergence',
-            cost: Math.round(farmer.farmSize * 1200),
+            cost: Math.round(farm.farmer.farmSize * 1200),
           },
         ],
       },
@@ -419,33 +518,43 @@ class CentralIntelligenceService {
       assessment,
     });
 
-    return { profile: await this.requireProfile(farmerId), assessment };
+    return { farm: await this.requireFarm(farmId), assessment };
   }
 
   /**
-   * Re-issues the rating from the evidence already on file, picking up any new
-   * supply and repayment history. Refuses to guess when evidence is missing.
+   * Re-issues the rating of every farm of a farmer that already has evidence on file, picking
+   * up new supply and repayment history. A farm with no evidence is skipped, never guessed at.
    */
-  async runRiskAssessment(farmerId: string): Promise<SupplierRiskAssessment> {
-    const profile = await this.requireProfile(farmerId);
-    const aug = profile.farmer.extendedData?.adminAugmentation;
-    if (!aug) {
+  async runRiskAssessment(farmerId: string): Promise<{ rated: number; skipped: number }> {
+    const profile = await this.getFarmerProfile(farmerId);
+    if (!profile?.farmer.dbId) throw new Error(`Farmer not found: ${normalizeGhfaId(farmerId)}`);
+    const { repayments } = await this.context();
+    const repayment = repayments[profile.farmer.dbId];
+
+    let rated = 0;
+    let skipped = 0;
+    for (const farm of profile.farms) {
+      const aug = farm.farmer.extendedData?.adminAugmentation;
+      if (!aug) {
+        skipped += 1;
+        continue;
+      }
+      const assessment = this.calculateCombinedAssessmentPreview(farm.farmer, aug, repayment);
+      await saveRating(farm.farmId, { season: currentSeason(), assessment });
+      rated += 1;
+    }
+    if (rated === 0) {
       throw new Error(
-        'This farmer cannot be rated yet: add a soil test, a satellite observation and an extension review first.'
+        'None of this farmer\'s farms can be rated yet: each needs a soil test, a satellite observation and an extension review first.'
       );
     }
-    const repayment = profile.farmer.dbId ? (await this.repayments())[profile.farmer.dbId] : undefined;
-    const assessment = this.calculateCombinedAssessmentPreview(profile.farmer, aug, repayment);
-    await saveRating(profile.farmer.dbId!, { season: currentSeason(), assessment });
-    return assessment;
+    return { rated, skipped };
   }
 
-  private async requireProfile(farmerId: string): Promise<FarmerIntelligenceProfile> {
-    const profile = await this.getFarmerProfile(farmerId);
-    if (!profile || !profile.farmer.dbId) {
-      throw new Error(`Farmer not found: ${normalizeGhfaId(farmerId)}`);
-    }
-    return profile;
+  private async requireFarm(farmId: string): Promise<FarmProfile> {
+    const farm = await this.getFarmProfile(farmId);
+    if (!farm || !farm.farmer.dbId) throw new Error('Farm not found.');
+    return farm;
   }
 
   async refreshRiskBands(): Promise<void> {

@@ -25,8 +25,14 @@ export interface DirectoryEntry {
   fullName: string;
   gender: string;
   experienceYears: number;
+  /** Total across all of the farmer's farms. */
   sizeHa: number;
+  /** Main crops across the farms, e.g. "Maize, Rice". */
   primaryCrop: string;
+  farmsCount: number;
+  /** How many of those farms have been rated. The overall rating uses only these. */
+  ratedFarms: number;
+  /** Location of the farmer's largest farm. */
   district: string;
   region: string;
   agroZone: string;
@@ -113,6 +119,60 @@ export interface SupplierAccount {
   reliability?: SupplierReliability;
 }
 
+export interface ReportRating {
+  score: number;
+  riskBand: RiskBand;
+  assessedAt: string;
+  recommendedCreditLimitGhs: number;
+  profitCapacityGhs: number;
+  repaymentPeriodMonths: number;
+}
+
+export interface ReportFarm {
+  id: string;
+  name: string;
+  sizeHa: number;
+  landTenure: string;
+  primaryCrop: string | null;
+  district: string | null;
+  region: string | null;
+  agroZone: string | null;
+  community: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  irrigation: boolean;
+  mechanisation: boolean;
+  cropRotation: boolean;
+  roadAccess: boolean;
+  storage: boolean;
+  qualitySeeds: boolean;
+  fertilizerAccess: boolean;
+  tools: boolean;
+  subsidies: boolean;
+  previousCrops: string[];
+  boundary: { type: 'Polygon'; coordinates: number[][][] } | null;
+  soilTest: Row | null;
+  satellite: Row | null;
+  review: {
+    reviewedOn: string;
+    expectedYieldTHa: number;
+    benchmarkYieldTHa: number;
+    performanceRatio: number;
+    extensionComplianceScore: number;
+    pestControlCapacity: string;
+    fieldNotes: string | null;
+    extensionOfficer: string | null;
+  } | null;
+  /** This farm's own rating, or null if the farm has not been rated yet. */
+  rating:
+    | (ReportRating & {
+        modelVersion: string;
+        factors: Record<string, number>;
+        recommendations: string[];
+      })
+    | null;
+}
+
 /** Shape returned by the supplier_farm_report database function. */
 export interface FarmReport {
   generatedAt: string;
@@ -133,51 +193,10 @@ export interface FarmReport {
     contact: { phone: string; email: string | null } | null;
     cooperatives: string[];
   };
-  farm: {
-    sizeHa: number;
-    landTenure: string;
-    primaryCrop: string | null;
-    district: string | null;
-    region: string | null;
-    agroZone: string | null;
-    community: string | null;
-    latitude: number | null;
-    longitude: number | null;
-    irrigation: boolean;
-    mechanisation: boolean;
-    cropRotation: boolean;
-    roadAccess: boolean;
-    storage: boolean;
-    qualitySeeds: boolean;
-    fertilizerAccess: boolean;
-    tools: boolean;
-    subsidies: boolean;
-    previousCrops: string[];
-    boundary: { type: 'Polygon'; coordinates: number[][][] } | null;
-  } | null;
-  soilTest: Row | null;
-  satellite: Row | null;
-  review: {
-    reviewedOn: string;
-    expectedYieldTHa: number;
-    benchmarkYieldTHa: number;
-    performanceRatio: number;
-    extensionComplianceScore: number;
-    pestControlCapacity: string;
-    fieldNotes: string | null;
-    extensionOfficer: string | null;
-  } | null;
-  rating: {
-    score: number;
-    riskBand: RiskBand;
-    assessedAt: string;
-    recommendedCreditLimitGhs: number;
-    profitCapacityGhs: number;
-    repaymentPeriodMonths: number;
-    modelVersion: string;
-    factors: Record<string, number>;
-    recommendations: string[];
-  };
+  /** The overall rating: rated farms averaged by size, credit limits added up. */
+  rating: ReportRating & { farmsRated: number; farmsTotal: number };
+  /** Every farm, largest first. */
+  farms: ReportFarm[];
   repaymentRecord: {
     suppliesDelivered: number;
     suppliesRepaid: number;
@@ -219,6 +238,8 @@ export async function listDirectory(): Promise<DirectoryEntry[]> {
     experienceYears: num(r.farming_experience_years),
     sizeHa: num(r.size_ha),
     primaryCrop: r.primary_crop ?? '',
+    farmsCount: num(r.farms_count) || 1,
+    ratedFarms: num(r.rated_farms) || 1,
     district: r.district && r.district !== 'Unspecified' ? r.district : '',
     region: r.region ?? '',
     agroZone: r.agro_zone ?? '',

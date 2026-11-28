@@ -12,6 +12,8 @@ import AddFarmerForm from './AddFarmerForm';
 import RiskAssessment from './RiskAssessment';
 import DemoPlotManagement from './DemoPlotManagement';
 import ReportDialog from './supplier/ReportDialog';
+import FarmDialog from './farmer/FarmDialog';
+import type { FarmProfile } from '../types';
 import RiskBandBadge from './shared/RiskBandBadge';
 import ReliabilityBadge from './shared/ReliabilityBadge';
 
@@ -24,11 +26,12 @@ const CentralizedSystem: React.FC = () => {
   const [suppliers, setSuppliers] = useState<SupplierAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-  const [rateFarmerId, setRateFarmerId] = useState<string | null>(null);
+  const [rateFarmId, setRateFarmId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [showAddFarmer, setShowAddFarmer] = useState(false);
   const [reportFor, setReportFor] = useState<FarmerIntelligenceProfile | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [farmDialog, setFarmDialog] = useState<{ ghfaId: string; names: string[]; farm?: FarmProfile } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -62,16 +65,20 @@ const CentralizedSystem: React.FC = () => {
     );
   }, [farmers, search]);
 
-  const rate = (farmerId: string) => {
-    setRateFarmerId(farmerId);
+  /** Opens the rating tool on a farm: the first one still waiting, otherwise the largest. */
+  const rate = (p: FarmerIntelligenceProfile, farmId?: string) => {
+    setRateFarmId(farmId ?? p.farms.find((x) => !x.riskAssessment)?.farmId ?? p.farms[0]?.farmId ?? null);
     setModule('rate');
   };
 
   const refreshRating = async (p: FarmerIntelligenceProfile) => {
     setBusyId(p.farmer.id);
     try {
-      await centralIntelligence.runRiskAssessment(p.farmer.id);
-      toast.success(`Rating for ${p.farmer.fullName} refreshed with the latest repayments.`);
+      const { rated, skipped } = await centralIntelligence.runRiskAssessment(p.farmer.id);
+      toast.success(
+        `${p.farmer.fullName}: ${rated} ${rated === 1 ? 'farm' : 'farms'} refreshed with the latest repayments` +
+          (skipped ? `, ${skipped} skipped (no evidence yet).` : '.')
+      );
       await load();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'We could not refresh the rating.');
@@ -188,9 +195,13 @@ const CentralizedSystem: React.FC = () => {
                                 </button>
                               </td>
                               <td className="py-3 pr-4 text-gray-700">
-                                {f.extendedData?.primaryCrop} · {f.farmSize} ha
+                                {p.farms.length <= 1
+                                  ? `${f.extendedData?.primaryCrop ?? ''} · ${f.farmSize} ha`
+                                  : `${p.farms.length} farms · ${Math.round(p.farms.reduce((t, x) => t + x.farmer.farmSize, 0) * 100) / 100} ha`}
                                 <span className="block text-xs text-gray-500">
-                                  {[f.location.district, f.location.region].filter(Boolean).join(', ')}
+                                  {p.farms.length <= 1
+                                    ? [f.location.district, f.location.region].filter(Boolean).join(', ')
+                                    : [...new Set(p.farms.map((x) => x.farmer.extendedData?.primaryCrop).filter(Boolean))].join(', ')}
                                 </span>
                               </td>
                               <td className="py-3 pr-4">
@@ -198,6 +209,11 @@ const CentralizedSystem: React.FC = () => {
                                   <>
                                     <RiskBandBadge band={p.riskAssessment.riskLevel} />
                                     <span className="ml-2 text-gray-600">{Math.round(p.riskAssessment.score)}</span>
+                                    {p.overall && p.overall.ratedFarms < p.overall.totalFarms && (
+                                      <span className="block text-xs text-gray-500">
+                                        {p.overall.ratedFarms} of {p.overall.totalFarms} farms rated
+                                      </span>
+                                    )}
                                   </>
                                 ) : (
                                   <span className="text-amber-700 text-xs font-semibold">Awaiting rating</span>
@@ -209,8 +225,12 @@ const CentralizedSystem: React.FC = () => {
                                   : `${sh.suppliesRepaid} repaid${sh.suppliesDefaulted ? ` · ${sh.suppliesDefaulted} overdue` : ''}`}
                               </td>
                               <td className="py-3 text-right whitespace-nowrap">
-                                <button onClick={() => rate(f.id)} className="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-medium hover:bg-purple-700">
-                                  {p.riskAssessment ? 'Update rating' : 'Rate this farm'}
+                                <button
+                                  disabled={p.farms.length === 0}
+                                  onClick={() => rate(p)}
+                                  className="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-medium hover:bg-purple-700 disabled:opacity-50"
+                                >
+                                  {p.farms.some((x) => !x.riskAssessment) ? 'Rate a farm' : 'Update rating'}
                                 </button>
                                 {p.riskAssessment && (
                                   <>
@@ -241,6 +261,46 @@ const CentralizedSystem: React.FC = () => {
                                     <div><span className="block text-xs text-gray-500">Ghana Card</span>{f.ghanaCardId || '–'}</div>
                                     <div><span className="block text-xs text-gray-500">Registered</span>{dateText(f.created_at)}</div>
                                   </div>
+                                  <ul className="mt-3 divide-y divide-gray-200 border-t border-gray-200">
+                                    {p.farms.map((farm) => (
+                                      <li key={farm.farmId} className="py-2 flex flex-wrap items-center gap-x-4 gap-y-1">
+                                        <span className="font-medium text-gray-900 w-40 truncate">{farm.farmName}</span>
+                                        <span className="text-gray-600">
+                                          {farm.farmer.farmSize} ha · {farm.farmer.extendedData?.primaryCrop}
+                                          {farm.farmer.location.district ? ` · ${farm.farmer.location.district}` : ''}
+                                        </span>
+                                        <span className="flex-1">
+                                          {farm.riskAssessment ? (
+                                            <>
+                                              <RiskBandBadge band={farm.riskAssessment.riskLevel} />
+                                              <span className="ml-2 text-gray-600">{Math.round(farm.riskAssessment.score)}</span>
+                                            </>
+                                          ) : (
+                                            <span className="text-amber-700 text-xs font-semibold">Awaiting rating</span>
+                                          )}
+                                        </span>
+                                        <button
+                                          onClick={() => setFarmDialog({ ghfaId: f.id, names: p.farms.map((x) => x.farmName), farm })}
+                                          className="px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 text-xs hover:bg-gray-50"
+                                        >
+                                          Edit details
+                                        </button>
+                                        <button
+                                          onClick={() => rate(p, farm.farmId)}
+                                          className="px-2.5 py-1 rounded-lg border border-purple-300 text-purple-700 text-xs font-medium hover:bg-purple-50"
+                                        >
+                                          {farm.riskAssessment ? 'Update rating' : 'Rate'}
+                                        </button>
+                                      </li>
+                                    ))}
+                                    {p.farms.length === 0 && <li className="py-2 text-gray-500">No farms recorded yet.</li>}
+                                  </ul>
+                                  <button
+                                    onClick={() => setFarmDialog({ ghfaId: f.id, names: p.farms.map((x) => x.farmName) })}
+                                    className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-green-600 text-green-700 text-xs font-medium hover:bg-green-50"
+                                  >
+                                    <Plus className="h-3.5 w-3.5" /> Add a farm for this farmer
+                                  </button>
                                 </td>
                               </tr>
                             )}
@@ -256,8 +316,8 @@ const CentralizedSystem: React.FC = () => {
 
           {module === 'rate' && (
             <RiskAssessment
-              key={rateFarmerId ?? 'none'}
-              initialFarmerId={rateFarmerId}
+              key={rateFarmId ?? 'none'}
+              initialFarmId={rateFarmId}
               onProfileUpdated={() => void load()}
             />
           )}
@@ -325,6 +385,18 @@ const CentralizedSystem: React.FC = () => {
           onClose={() => setShowAddFarmer(false)}
           onFarmerAdded={() => {
             setShowAddFarmer(false);
+            void load();
+          }}
+        />
+      )}
+      {farmDialog && (
+        <FarmDialog
+          farm={farmDialog.farm}
+          existingNames={farmDialog.names}
+          onBehalfOf={farmDialog.ghfaId}
+          onClose={() => setFarmDialog(null)}
+          onSaved={() => {
+            setFarmDialog(null);
             void load();
           }}
         />

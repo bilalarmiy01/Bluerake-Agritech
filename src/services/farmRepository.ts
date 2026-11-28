@@ -1,13 +1,20 @@
-// Reads and writes the normalised (3NF) tables and assembles them into the
-// in-app Farmer / rating shapes. Supabase is the single source of truth: there
-// is no local cache, and every failure is thrown rather than swallowed.
+// Reads and writes the normalised (3NF) tables and assembles them into the in-app shapes.
+// Supabase is the single source of truth: there is no local cache, and every failure is
+// thrown rather than swallowed.
+//
+// A farmer can have several farms. Each farm has its own evidence and its own rating; the
+// farmer's overall rating is derived by the database (view farmer_overall_rating).
 
 import { supabase } from '../lib/supabase';
 import type {
   AdminAugmentationData,
   DemoPlot,
+  FarmInput,
+  FarmProfile,
   Farmer,
   FarmSenseSoilData,
+  OverallRating,
+  RiskBand,
   SupplierRiskAssessment,
 } from '../types';
 import {
@@ -38,9 +45,9 @@ const FARMER_GRAPH = `
     farm_previous_crops(crops(name)),
     soil_tests(*, soil_test_crop_suitability(score, crops(name)), soil_test_fertilizer_plan(*)),
     satellite_observations(*),
-    farm_reviews(*, extension_officers(name))
-  ),
-  risk_assessments(*, risk_assessment_factors(factor_code, value), risk_assessment_recommendations(line_no, text))
+    farm_reviews(*, extension_officers(name)),
+    risk_assessments(*, risk_assessment_factors(factor_code, value), risk_assessment_recommendations(line_no, text))
+  )
 `;
 
 const FACTOR_CAMEL: Record<string, keyof SupplierRiskAssessment['factors']> = {
@@ -112,10 +119,9 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 
 // ── read: row graph -> app shapes ───────────────────────────────────────────
 export interface FarmerParts {
+  /** The person with their largest farm merged in (what the app used before farmers had several farms). */
   farmer: Farmer;
-  soil?: FarmSenseSoilData;
-  assessment?: SupplierRiskAssessment;
-  /** Rows of the farmer's supplies/repayments are loaded separately. */
+  farms: FarmProfile[];
 }
 
 export function toAssessment(a: Row): SupplierRiskAssessment {
@@ -147,6 +153,7 @@ export function toAssessment(a: Row): SupplierRiskAssessment {
       .map((r) => String(r.text)),
     factors,
     modelVersion: a.model_version,
+    farmSizeHa: num(a.farm_size_ha),
     created_at: a.assessed_at,
   };
 }
@@ -184,15 +191,15 @@ function toSoil(s: Row, farmerGhfa: string): FarmSenseSoilData {
   };
 }
 
-export function toFarmerParts(row: Row): FarmerParts {
+/** The person, with one farm's details, evidence and rating merged in. */
+function buildFarmer(row: Row, farm: Row | undefined): { farmer: Farmer; soil?: FarmSenseSoilData; assessment?: SupplierRiskAssessment } {
   const ghfa = formatGhfa(row.ghfa_number);
-  const farm = first<Row>(row.farms);
   const district = first<Row>(farm?.districts);
   const region = first<Row>(district?.regions);
   const soilRow = latest(many<Row>(farm?.soil_tests), 'tested_on', 'created_at');
   const obs = latest(many<Row>(farm?.satellite_observations), 'observed_on', 'created_at');
   const review = latest(many<Row>(farm?.farm_reviews), 'reviewed_on', 'created_at');
-  const assessmentRow = latest(many<Row>(row.risk_assessments), 'assessed_at');
+  const assessmentRow = latest(many<Row>(farm?.risk_assessments), 'assessed_at');
   const coops = many<Row>(row.farmer_cooperatives)
     .map((c) => first<Row>(c.cooperatives)?.name as string | undefined)
     .filter((n): n is string => Boolean(n));
@@ -256,6 +263,8 @@ export function toFarmerParts(row: Row): FarmerParts {
   const farmer: Farmer = {
     id: ghfa,
     dbId: row.id,
+    farmId: farm?.id,
+    farmName: farm?.name,
     fullName: row.full_name,
     age: row.birth_year ? new Date().getFullYear() - Number(row.birth_year) : 0,
     gender: row.gender,
@@ -327,6 +336,36 @@ export function toFarmerParts(row: Row): FarmerParts {
   return { farmer, soil, assessment };
 }
 
+function toFarmProfile(row: Row, farm: Row): FarmProfile {
+  const { farmer, soil, assessment } = buildFarmer(row, farm);
+  const aug = farmer.extendedData?.adminAugmentation;
+  return {
+    farmId: farm.id,
+    farmName: farm.name,
+    farmer,
+    farmSenseData: soil,
+    riskAssessment: assessment,
+    demoPlotComparison: aug
+      ? {
+          farmerYield: aug.demoPlotData.farmerExpectedYield,
+          benchmarkYield: aug.demoPlotData.benchmarkYield,
+          performanceRatio: aug.demoPlotData.performanceRatio,
+        }
+      : undefined,
+    weatherRisk: aug
+      ? { droughtRisk: aug.earthObservation.droughtRisk, floodRisk: aug.earthObservation.floodRisk }
+      : undefined,
+  };
+}
+
+export function toFarmerParts(row: Row): FarmerParts {
+  const farmRows = [...many<Row>(row.farms)].sort(
+    (a, b) => num(b.size_ha) - num(a.size_ha) || String(a.created_at).localeCompare(String(b.created_at))
+  );
+  const farms = farmRows.map((f) => toFarmProfile(row, f));
+  return { farmer: buildFarmer(row, farmRows[0]).farmer, farms };
+}
+
 export async function loadAllFarmers(): Promise<FarmerParts[]> {
   const { data, error } = await supabase
     .from('farmers')
@@ -356,14 +395,33 @@ export async function loadMyFarmer(userId: string): Promise<FarmerParts | undefi
   return data ? toFarmerParts(data as Row) : undefined;
 }
 
-// ── write: farmer + farm ────────────────────────────────────────────────────
-export async function saveFarmer(
+/** Overall rating per farmer (database view). A farmer sees their own; the team sees all. */
+export async function loadOverallRatings(): Promise<Record<string, OverallRating>> {
+  const { data, error } = await supabase.from('farmer_overall_rating').select('*');
+  fail('Loading overall ratings', error);
+  return Object.fromEntries(
+    (data ?? []).map((r: Row) => [
+      r.farmer_id,
+      {
+        score: num(r.score),
+        riskLevel: r.risk_band as RiskBand,
+        recommendedCreditLimit: num(r.recommended_credit_limit_ghs),
+        profitCapacity: num(r.profit_capacity_ghs),
+        recommendedRepaymentPeriod: num(r.repayment_period_months, 12),
+        assessedAt: r.assessed_at,
+        ratedFarms: num(r.rated_farms),
+        totalFarms: num(r.total_farms),
+      } satisfies OverallRating,
+    ])
+  );
+}
+
+// ── write: the person ───────────────────────────────────────────────────────
+export async function savePerson(
   farmer: Farmer,
   opts: { selfUserId?: string | null } = {}
-): Promise<{ dbId: string; ghfaNumber: number; farmId: string }> {
+): Promise<{ dbId: string; ghfaNumber: number }> {
   const ext = farmer.extendedData;
-  const loc = farmer.location;
-
   const farmerRow = {
     full_name: farmer.fullName.trim() || 'Unnamed Farmer',
     gender: farmer.gender,
@@ -403,67 +461,7 @@ export async function saveFarmer(
     ghfaNumber = data!.ghfa_number;
   }
 
-  const districtId = loc.region
-    ? await rpc<number>('ensure_district', {
-        p_region: loc.region,
-        p_district: loc.district?.trim() || 'Unspecified',
-      })
-    : null;
-  const zoneId = loc.agroEcologicalZone ? await lookupId('agro_zones', loc.agroEcologicalZone) : null;
-  const primaryCrop = ext?.primaryCrop?.trim();
-  const cropId = primaryCrop ? await rpc<number>('ensure_crop', { p_name: primaryCrop }) : null;
-
-  const { data: farmData, error: farmError } = await supabase
-    .from('farms')
-    .upsert(
-      {
-        farmer_id: dbId,
-        district_id: districtId,
-        agro_zone_id: zoneId,
-        community: loc.community?.trim() || null,
-        latitude: loc.latitude || null,
-        longitude: loc.longitude || null,
-        size_ha: farmer.farmSize,
-        land_tenure: ext?.landTenure ?? 'owned',
-        primary_crop_id: cropId,
-        irrigation_access: farmer.irrigationAccess,
-        mechanisation_access: farmer.mechanisationAccess,
-        practices_crop_rotation: ext?.cropManagement.practicesCropRotation ?? false,
-        has_quality_seeds: ext?.inputAccess.qualitySeeds ?? false,
-        has_fertilizer_access: ext?.inputAccess.fertilizer ?? false,
-        has_tools: ext?.inputAccess.tools ?? false,
-        has_subsidies: ext?.inputAccess.subsidies ?? false,
-        road_access: ext?.infrastructure.roadAccess ?? false,
-        storage_facilities: ext?.infrastructure.storageFacilities ?? false,
-      },
-      { onConflict: 'farmer_id' }
-    )
-    .select('id')
-    .single();
-  fail('Saving farm', farmError);
-  const farmId = farmData!.id as string;
-
-  // previous crops: replace the set
-  {
-    const { error } = await supabase.from('farm_previous_crops').delete().eq('farm_id', farmId);
-    fail('Saving previous crops', error);
-    const flags = ext?.cropManagement.previousCrops;
-    const rows: { farm_id: string; crop_id: number }[] = [];
-    if (flags) {
-      for (const [name, key] of Object.entries(PREVIOUS_CROP_KEYS)) {
-        if (flags[key]) {
-          const id = await lookupId('crops', name);
-          if (id !== null) rows.push({ farm_id: farmId, crop_id: id });
-        }
-      }
-    }
-    if (rows.length > 0) {
-      const { error: insertError } = await supabase.from('farm_previous_crops').insert(rows);
-      fail('Saving previous crops', insertError);
-    }
-  }
-
-  // cooperative membership: replace the set
+  // cooperative membership belongs to the person: replace the set
   {
     const { error } = await supabase.from('farmer_cooperatives').delete().eq('farmer_id', dbId);
     fail('Saving cooperative', error);
@@ -476,8 +474,77 @@ export async function saveFarmer(
       fail('Saving cooperative', insertError);
     }
   }
+  return { dbId, ghfaNumber };
+}
 
-  return { dbId, ghfaNumber, farmId };
+// ── write: farms ────────────────────────────────────────────────────────────
+/** Adds a farm (no id) or changes one (id). Returns the farm's id. */
+export async function saveFarm(farmerDbId: string, input: FarmInput): Promise<string> {
+  const districtId = input.region
+    ? await rpc<number>('ensure_district', {
+        p_region: input.region,
+        p_district: input.district?.trim() || 'Unspecified',
+      })
+    : null;
+  const zoneId = input.agroEcologicalZone ? await lookupId('agro_zones', input.agroEcologicalZone) : null;
+  const primary = input.primaryCrop?.trim();
+  const cropId = primary ? await rpc<number>('ensure_crop', { p_name: primary }) : null;
+
+  const row = {
+    name: input.name.trim(),
+    district_id: districtId,
+    agro_zone_id: zoneId,
+    community: input.community?.trim() || null,
+    latitude: input.latitude || null,
+    longitude: input.longitude || null,
+    size_ha: input.sizeHa,
+    land_tenure: input.landTenure,
+    primary_crop_id: cropId,
+    irrigation_access: input.irrigationAccess,
+    mechanisation_access: input.mechanisationAccess,
+    practices_crop_rotation: input.practicesCropRotation,
+    has_quality_seeds: input.qualitySeeds,
+    has_fertilizer_access: input.fertilizerAccess,
+    has_tools: input.tools,
+    has_subsidies: input.subsidies,
+    road_access: input.roadAccess,
+    storage_facilities: input.storageFacilities,
+  };
+
+  const request = input.id
+    ? supabase.from('farms').update(row).eq('id', input.id).select('id').single()
+    : supabase.from('farms').insert({ ...row, farmer_id: farmerDbId }).select('id').single();
+  const { data, error } = await request;
+  if (error) {
+    if (error.code === '23505') throw new Error(`You already have a farm called "${row.name}". Choose a different name.`);
+    fail('Saving farm', error);
+  }
+  const farmId = data!.id as string;
+
+  // previous crops: replace the set
+  const { error: delError } = await supabase.from('farm_previous_crops').delete().eq('farm_id', farmId);
+  fail('Saving previous crops', delError);
+  const rows: { farm_id: string; crop_id: number }[] = [];
+  for (const [name, key] of Object.entries(PREVIOUS_CROP_KEYS)) {
+    if (input.previousCrops[key]) {
+      const id = await lookupId('crops', name);
+      if (id !== null) rows.push({ farm_id: farmId, crop_id: id });
+    }
+  }
+  if (rows.length > 0) {
+    const { error: insertError } = await supabase.from('farm_previous_crops').insert(rows);
+    fail('Saving previous crops', insertError);
+  }
+  return farmId;
+}
+
+/** Removes a farm that has not been rated. A rated farm is protected by the database. */
+export async function deleteFarm(farmId: string): Promise<void> {
+  const { data, error } = await supabase.from('farms').delete().eq('id', farmId).select('id');
+  fail('Removing farm', error);
+  if (!data || data.length === 0) {
+    throw new Error('This farm has already been rated, so it cannot be removed. Contact BlueRake if it is a mistake.');
+  }
 }
 
 /** The farmer's own baseline soil answers at registration, kept as a manual soil test. */
@@ -496,7 +563,7 @@ export async function addBaselineSoilTest(farmId: string, farmer: Farmer): Promi
   fail('Saving baseline soil test', error);
 }
 
-// ── write: rating + evidence (one transaction in the database) ──────────────
+// ── write: rating + evidence for ONE farm (one transaction in the database) ─
 export interface RatingPayload {
   season: SeasonRef;
   soilTest?: Row;
@@ -505,14 +572,14 @@ export interface RatingPayload {
   assessment: SupplierRiskAssessment;
 }
 
-export async function saveRating(farmerDbId: string, payload: RatingPayload): Promise<string> {
+export async function saveRating(farmId: string, payload: RatingPayload): Promise<string> {
   const a = payload.assessment;
   const factors: Record<string, number> = {};
   for (const [camel, value] of Object.entries(a.factors)) {
     if (value !== undefined && FACTOR_SNAKE[camel]) factors[FACTOR_SNAKE[camel]] = value;
   }
   return rpc<string>('admin_save_rating', {
-    p_farmer_id: farmerDbId,
+    p_farm_id: farmId,
     p_payload: {
       season: payload.season,
       soilTest: payload.soilTest,

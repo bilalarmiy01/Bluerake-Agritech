@@ -11,7 +11,7 @@ import '@geoman-io/leaflet-geoman-free';
 import '@geoman-io/leaflet-geoman-free/dist/leaflet-geoman.css';
 import toast from 'react-hot-toast';
 import { Upload, Pencil, Save, X, Trash2, Maximize2, Layers as LayersIcon } from 'lucide-react';
-import type { FarmerIntelligenceProfile } from '../services/centralIntelligence';
+import type { FarmProfile } from '../types';
 import {
   buildBoundary,
   fieldBoundaryService,
@@ -49,21 +49,21 @@ const RISK_COLOURS = {
 const esc = (s: unknown) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
-const riskOf = (p: FarmerIntelligenceProfile) => p.riskAssessment?.riskLevel;
-const colourOf = (p: FarmerIntelligenceProfile) => RISK_COLOURS[riskOf(p) ?? 'none'];
+const riskOf = (p: FarmProfile) => p.riskAssessment?.riskLevel;
+const colourOf = (p: FarmProfile) => RISK_COLOURS[riskOf(p) ?? 'none'];
 
 interface Props {
-  profiles: FarmerIntelligenceProfile[];
-  selectedFarmerId: string;
-  onSelectFarmer?: (farmerId: string) => void;
+  profiles: FarmProfile[];
+  selectedFarmId: string;
+  onSelectFarm?: (farmId: string) => void;
   /** Fired after a boundary is saved/removed so the parent can use the mapped area. */
-  onBoundaryChanged?: (farmerId: string, boundary: FieldBoundary | null) => void;
+  onBoundaryChanged?: (farmId: string, boundary: FieldBoundary | null) => void;
 }
 
 export default function FieldBoundaryMap({
   profiles,
-  selectedFarmerId,
-  onSelectFarmer,
+  selectedFarmId,
+  onSelectFarm,
   onBoundaryChanged,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -83,10 +83,10 @@ export default function FieldBoundaryMap({
   const [busy, setBusy] = useState(false);
 
   const selected = useMemo(
-    () => profiles.find((p) => p.farmer.id === selectedFarmerId),
-    [profiles, selectedFarmerId]
+    () => profiles.find((p) => p.farmId === selectedFarmId),
+    [profiles, selectedFarmId]
   );
-  const selectedBoundary = boundaries[selectedFarmerId];
+  const selectedBoundary = boundaries[selectedFarmId];
 
   const reload = useCallback(async () => {
     try {
@@ -140,12 +140,12 @@ export default function FieldBoundaryMap({
     group.clearLayers();
     layerByFarmer.current.clear();
 
-    const visible = scope === 'all' ? profiles : profiles.filter((p) => p.farmer.id === selectedFarmerId);
+    const visible = scope === 'all' ? profiles : profiles.filter((p) => p.farmId === selectedFarmId);
 
     visible.forEach((p) => {
       const f = p.farmer;
       const col = colourOf(p);
-      const isSel = f.id === selectedFarmerId;
+      const isSel = p.farmId === selectedFarmId;
       const style: L.PathOptions = {
         color: col,
         weight: isSel ? 3 : 2,
@@ -154,7 +154,7 @@ export default function FieldBoundaryMap({
         fillOpacity: p.riskAssessment ? 0.3 : 0.15,
         dashArray: p.riskAssessment ? undefined : '6 4',
       };
-      const b = boundaries[f.id];
+      const b = boundaries[p.farmId];
       let layer: L.Layer | null = null;
       let tooltipDir: L.Direction = 'center';
 
@@ -174,17 +174,17 @@ export default function FieldBoundaryMap({
       const risk = riskOf(p);
       (layer as L.Path).bindPopup(popupHtml(p, b), { maxWidth: 260 });
       (layer as L.Path).bindTooltip(
-        `<strong>${esc(f.fullName)}</strong><br/><span>${esc(f.id)}${risk ? ` · ${risk} risk` : ' · not assessed'}</span>`,
+        `<strong>${esc(f.fullName)}</strong><br/><span>${esc(p.farmName)} · ${esc(f.id)}${risk ? ` · ${risk} risk` : ' · not assessed'}</span>`,
         { permanent: true, direction: tooltipDir, className: 'bluerake-field-label' }
       );
       layer.on('click', () => {
-        if (f.id !== selectedFarmerId) onSelectFarmer?.(f.id);
+        if (p.farmId !== selectedFarmId) onSelectFarm?.(p.farmId);
       });
       group.addLayer(layer);
-      layerByFarmer.current.set(f.id, layer);
+      layerByFarmer.current.set(p.farmId, layer);
     });
 
-    const fitKey = `${scope}|${selectedFarmerId}|${layerByFarmer.current.size}`;
+    const fitKey = `${scope}|${selectedFarmId}|${layerByFarmer.current.size}`;
     if (fitKey !== lastFitKey.current && group.getLayers().length) {
       lastFitKey.current = fitKey;
       try {
@@ -193,7 +193,7 @@ export default function FieldBoundaryMap({
         /* invalid bounds */
       }
     }
-  }, [profiles, boundaries, scope, selectedFarmerId, editing, onSelectFarmer]);
+  }, [profiles, boundaries, scope, selectedFarmId, editing, onSelectFarm]);
 
   const fit = () => {
     const g = groupRef.current;
@@ -209,7 +209,7 @@ export default function FieldBoundaryMap({
       map?.removeLayer(draftRef.current);
       draftRef.current = null;
     }
-    const existing = layerByFarmer.current.get(selectedFarmerId) as any;
+    const existing = layerByFarmer.current.get(selectedFarmId) as any;
     existing?.pm?.disable();
     setDrawing(false);
     setEditing(false);
@@ -222,7 +222,7 @@ export default function FieldBoundaryMap({
     setScope('selected');
     setEditing(true);
 
-    const existing = layerByFarmer.current.get(selectedFarmerId) as any;
+    const existing = layerByFarmer.current.get(selectedFarmId) as any;
     if (selectedBoundary && existing?.pm) {
       existing.closePopup?.();
       existing.pm.enable({ allowSelfIntersection: false, snappable: true });
@@ -241,7 +241,7 @@ export default function FieldBoundaryMap({
   };
 
   const saveEdit = async () => {
-    const layer = (draftRef.current ?? layerByFarmer.current.get(selectedFarmerId)) as L.Polygon | undefined;
+    const layer = (draftRef.current ?? layerByFarmer.current.get(selectedFarmId)) as L.Polygon | undefined;
     if (!layer || !selected) {
       toast.error('Finish drawing the boundary before saving.');
       return;
@@ -253,7 +253,7 @@ export default function FieldBoundaryMap({
     }
     setBusy(true);
     const ring: LonLat[] = latlngs.map((ll) => [ll.lng, ll.lat]);
-    const boundary = buildBoundary(selectedFarmerId, ring, selectedBoundary ? 'edited' : 'drawn', {
+    const boundary = buildBoundary(selectedFarmId, ring, selectedBoundary ? 'edited' : 'drawn', {
       kmlFilename: selectedBoundary?.kmlFilename,
       kmlName: selectedBoundary?.kmlName,
     });
@@ -269,20 +269,20 @@ export default function FieldBoundaryMap({
       mapRef.current?.removeLayer(draftRef.current);
       draftRef.current = null;
     }
-    setBoundaries((prev) => ({ ...prev, [selectedFarmerId]: boundary }));
+    setBoundaries((prev) => ({ ...prev, [selectedFarmId]: boundary }));
     setEditing(false);
     lastFitKey.current = '';
     setBusy(false);
-    onBoundaryChanged?.(selectedFarmerId, boundary);
+    onBoundaryChanged?.(selectedFarmId, boundary);
     toast.success(`Field map saved: ${boundary.areaHa.toFixed(2)} ha`);
   };
 
   const removeBoundary = async () => {
     if (!selected || !selectedBoundary) return;
-    if (!window.confirm(`Remove the mapped boundary for ${selected.farmer.fullName} (${selected.farmer.id})?`)) return;
+    if (!window.confirm(`Remove the mapped boundary for ${selected.farmer.fullName}, ${selected.farmName}?`)) return;
     setBusy(true);
     try {
-      await fieldBoundaryService.remove(selectedFarmerId);
+      await fieldBoundaryService.remove(selectedFarmId);
     } catch (err) {
       setBusy(false);
       toast.error(err instanceof Error ? err.message : 'Could not remove the field map.');
@@ -290,17 +290,17 @@ export default function FieldBoundaryMap({
     }
     setBoundaries((prev) => {
       const next = { ...prev };
-      delete next[selectedFarmerId];
+      delete next[selectedFarmId];
       return next;
     });
     setBusy(false);
-    onBoundaryChanged?.(selectedFarmerId, null);
+    onBoundaryChanged?.(selectedFarmId, null);
     toast.success('Field map removed');
   };
 
   // ── KML upload ────────────────────────────────────────────────────────────
   /** Parse KML text and store its polygon as the boundary for one farmer. Throws on unusable KML. */
-  const applyKml = async (text: string, filename: string, profile: FarmerIntelligenceProfile) => {
+  const applyKml = async (text: string, filename: string, profile: FarmProfile) => {
     const placemarks = parseKml(text);
     const polys = placemarks.filter((p) => p.ring);
     if (!polys.length) {
@@ -311,19 +311,19 @@ export default function FieldBoundaryMap({
       );
     }
     const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const keys = [profile.farmer.id, profile.farmer.fullName, filename.replace(/\.kml$/i, '')].map(norm);
+    const keys = [profile.farmer.id, profile.farmName, profile.farmer.fullName, filename.replace(/\.kml$/i, '')].map(norm);
     const match = polys.find((p) => keys.includes(norm(p.name))) ?? polys[0];
-    const boundary = buildBoundary(profile.farmer.id, match.ring!, 'kml', {
+    const boundary = buildBoundary(profile.farmId, match.ring!, 'kml', {
       kmlFilename: filename,
       kmlName: match.name || undefined,
     });
     await fieldBoundaryService.save(boundary);
-    setBoundaries((prev) => ({ ...prev, [profile.farmer.id]: boundary }));
+    setBoundaries((prev) => ({ ...prev, [profile.farmId]: boundary }));
     lastFitKey.current = '';
-    onBoundaryChanged?.(profile.farmer.id, boundary);
+    onBoundaryChanged?.(profile.farmId, boundary);
     const multi =
       polys.length > 1 && !keys.includes(norm(match.name))
-        ? ` (${polys.length} polygons in file, none named for this farmer; used the first)`
+        ? ` (${polys.length} polygons in file, none named for this farm; used the first)`
         : '';
     return { boundary, label: match.name || filename, multi };
   };
@@ -349,11 +349,11 @@ export default function FieldBoundaryMap({
   const loadDemoForSelected = async (filename: string) => {
     const demo = DEMO_KMLS.find((d) => d.filename === filename);
     if (!demo || !selected) return;
-    if (selectedBoundary && !window.confirm(`Replace the existing boundary for ${selected.farmer.id} with demo "${demo.label}"?`)) return;
+    if (selectedBoundary && !window.confirm(`Replace the existing boundary for ${selected.farmer.fullName}, ${selected.farmName} with demo "${demo.label}"?`)) return;
     setBusy(true);
     try {
       const r = await applyKml(await demo.load(), demo.filename, selected);
-      toast.success(`Demo "${demo.label}" loaded for ${selected.farmer.id} — ${r.boundary.areaHa.toFixed(2)} ha`);
+      toast.success(`Demo "${demo.label}" loaded for ${selected.farmer.fullName}, ${selected.farmName} — ${r.boundary.areaHa.toFixed(2)} ha`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not load demo KML.');
     } finally {
@@ -363,7 +363,7 @@ export default function FieldBoundaryMap({
 
   const loadDemoForAll = async () => {
     if (!profiles.length || !DEMO_KMLS.length) return;
-    const overwrites = profiles.filter((p) => boundaries[p.farmer.id]).length;
+    const overwrites = profiles.filter((p) => boundaries[p.farmId]).length;
     if (
       overwrites &&
       !window.confirm(`${overwrites} farmer(s) already have a boundary. Replace them with demo KMLs?`)
@@ -378,7 +378,7 @@ export default function FieldBoundaryMap({
         await applyKml(await demo.load(), demo.filename, profiles[i]);
         ok++;
       } catch (err) {
-        console.warn(`Demo KML failed for ${profiles[i].farmer.id}:`, err);
+        console.warn(`Demo KML failed for ${profiles[i].farmId}:`, err);
       }
     }
     setBusy(false);
@@ -389,7 +389,7 @@ export default function FieldBoundaryMap({
     );
   };
 
-  const mappedCount = profiles.filter((p) => boundaries[p.farmer.id]).length;
+  const mappedCount = profiles.filter((p) => boundaries[p.farmId]).length;
   const btn =
     'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50';
   const seg = (active: boolean) =>
@@ -515,7 +515,7 @@ export default function FieldBoundaryMap({
 
         {!selectedBoundary && !editing && selected && (
           <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] bg-amber-50 border border-amber-300 text-amber-900 text-xs rounded-lg px-3 py-1.5 shadow">
-            No boundary mapped for {selected.farmer.id}. Upload a KML or draw one.
+            No boundary mapped for {selected.farmer.fullName}, {selected.farmName}. Upload a KML or draw one.
           </div>
         )}
       </div>
@@ -545,7 +545,7 @@ export default function FieldBoundaryMap({
   );
 }
 
-function popupHtml(p: FarmerIntelligenceProfile, b?: FieldBoundary) {
+function popupHtml(p: FarmProfile, b?: FieldBoundary) {
   const f = p.farmer;
   const risk = p.riskAssessment;
   const col = colourOf(p);
@@ -553,7 +553,7 @@ function popupHtml(p: FarmerIntelligenceProfile, b?: FieldBoundary) {
   return `
     <div style="font-family:inherit;min-width:190px">
       <div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start">
-        <div><strong>${esc(f.fullName)}</strong><div style="font-size:11px;color:#6b7280">${esc(f.id)}</div></div>
+        <div><strong>${esc(f.fullName)}</strong><div style="font-size:11px;color:#6b7280">${esc(p.farmName)} · ${esc(f.id)}</div></div>
         <span style="background:${col}22;color:${col};padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap">
           ${risk ? `${esc(risk.riskLevel)} risk` : 'Not assessed'}
         </span>

@@ -59,6 +59,16 @@ observation, extension review) and the supply and repayment record into a score 
 share repaid moves the score by up to 10 points either way. The team console's **Refresh** button recalculates a
 rating from the latest repayments.
 
+### Several farms per farmer
+
+A farmer can have more than one farm and adds or changes them from their dashboard (the team can do the same from the
+Farmers tab). Each farm has its own soil, satellite, extension and field-map evidence and is **rated on its own**. The
+farmer's overall rating is derived by the database (), never stored: the latest rating of each
+rated farm, averaged by the farm's size at the time it was rated, with suggested credit limits added up. A farm that has
+not been rated yet is not counted. A rated farm cannot be deleted by the farmer, and editing a farm's size later does not
+change an old rating's weight, so neither can be used to lift the overall rating. Suppliers see one row per farmer in the
+directory and each farm's own rating in the report.
+
 ### Supplier reliability
 
 Suppliers get an automatic delivery record, never a manual score. Once a farmer accepts an offer, the supplier either

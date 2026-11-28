@@ -3,13 +3,13 @@
 // from it on read (storing them as well would break third normal form).
 
 import { supabase } from '../lib/supabase';
-import { extractGhfaNumber, formatGhfa } from './ghfa';
 
 /** [longitude, latitude] — GeoJSON order. */
 export type LonLat = [number, number];
 
 export interface FieldBoundary {
-  farmerId: string;
+  /** farms.id: a boundary is drawn for one farm, not for a farmer. */
+  farmId: string;
   /** Closed outer ring, [lon, lat] */
   ring: LonLat[];
   areaHa: number;
@@ -102,14 +102,14 @@ export function parseKml(content: string): KmlPlacemark[] {
 }
 
 export function buildBoundary(
-  farmerId: string,
+  farmId: string,
   ring: LonLat[],
   source: FieldBoundary['source'],
   extra: Pick<FieldBoundary, 'kmlFilename' | 'kmlName'> = {}
 ): FieldBoundary {
   const closed = closeRing(ring);
   return {
-    farmerId,
+    farmId,
     ring: closed,
     areaHa: Math.round(ringAreaHa(closed) * 100) / 100,
     centroid: ringCentroid(closed),
@@ -124,14 +124,11 @@ export function buildBoundary(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Row = Record<string, any>;
 
-const one = <T,>(x: T | T[] | null | undefined): T | undefined => (Array.isArray(x) ? x[0] : x ?? undefined);
-
 function fromRow(row: Row): FieldBoundary | null {
   const ring = row?.geometry?.coordinates?.[0] as LonLat[] | undefined;
-  const ghfaNumber = one<Row>(one<Row>(row.farms)?.farmers)?.ghfa_number as number | undefined;
-  if (!ring || ring.length < 4 || ghfaNumber === undefined) return null;
+  if (!ring || ring.length < 4) return null;
   return {
-    farmerId: formatGhfa(ghfaNumber),
+    farmId: row.farm_id,
     ring,
     areaHa: Math.round(ringAreaHa(ring) * 100) / 100,
     centroid: ringCentroid(ring),
@@ -142,41 +139,25 @@ function fromRow(row: Row): FieldBoundary | null {
   };
 }
 
-async function farmIdFor(farmerGhfaId: string): Promise<string> {
-  const num = extractGhfaNumber(farmerGhfaId);
-  if (num === null) throw new Error(`Unknown farmer id: ${farmerGhfaId}`);
-  const { data, error } = await supabase
-    .from('farms')
-    .select('id, farmers!inner(ghfa_number)')
-    .eq('farmers.ghfa_number', num)
-    .maybeSingle();
-  if (error) throw new Error(`Finding farm: ${error.message}`);
-  if (!data) throw new Error(`${farmerGhfaId} has no farm record to map`);
-  return data.id as string;
-}
-
 export const fieldBoundaryService = {
-  /** All boundaries keyed by farmer id. */
+  /** All boundaries keyed by farm id. */
   async getAll(): Promise<Record<string, FieldBoundary>> {
-    const { data, error } = await supabase
-      .from('field_boundaries')
-      .select('*, farms(farmers(ghfa_number))');
+    const { data, error } = await supabase.from('field_boundaries').select('*');
     if (error) throw new Error(`Loading field maps: ${error.message}`);
     const out: Record<string, FieldBoundary> = {};
     for (const row of data ?? []) {
       const b = fromRow(row as Row);
-      if (b) out[b.farmerId] = b;
+      if (b) out[b.farmId] = b;
     }
     return out;
   },
 
   /** Saves (or replaces) the farm's boundary. Throws if the write fails. */
   async save(boundary: FieldBoundary): Promise<void> {
-    const farmId = await farmIdFor(boundary.farmerId);
     const { data: auth } = await supabase.auth.getUser();
     const { error } = await supabase.from('field_boundaries').upsert(
       {
-        farm_id: farmId,
+        farm_id: boundary.farmId,
         geometry: { type: 'Polygon', coordinates: [boundary.ring] },
         source: boundary.source,
         kml_filename: boundary.kmlFilename ?? null,
@@ -189,8 +170,7 @@ export const fieldBoundaryService = {
     if (error) throw new Error(`Saving field map: ${error.message}`);
   },
 
-  async remove(farmerGhfaId: string): Promise<void> {
-    const farmId = await farmIdFor(farmerGhfaId);
+  async remove(farmId: string): Promise<void> {
     const { error } = await supabase.from('field_boundaries').delete().eq('farm_id', farmId);
     if (error) throw new Error(`Removing field map: ${error.message}`);
   },

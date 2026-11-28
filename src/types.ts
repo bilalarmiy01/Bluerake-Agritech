@@ -42,6 +42,9 @@ export interface Farmer {
   id: string;
   /** farmers.id (uuid) once the farmer has been saved. */
   dbId?: string;
+  /** When this object describes one farm: that farm's id and name. */
+  farmId?: string;
+  farmName?: string;
   fullName: string;
   age: number;
   gender: 'male' | 'female' | 'other';
@@ -210,7 +213,60 @@ export interface SupplierRiskAssessment {
     repaymentRecord?: number;
   };
   modelVersion?: string;
+  /** Size of the farm when this rating was made (the weight it carries in the overall rating). */
+  farmSizeHa?: number;
   created_at: string;
+}
+
+/**
+ * One farm: the farmer's own details merged with this farm's details, evidence and rating.
+ * (`farmer` has the same shape the app used when a farmer had only one farm.)
+ */
+export interface FarmProfile {
+  farmId: string;
+  farmName: string;
+  farmer: Farmer;
+  farmSenseData?: FarmSenseSoilData;
+  riskAssessment?: SupplierRiskAssessment;
+  demoPlotComparison?: { farmerYield: number; benchmarkYield: number; performanceRatio: number };
+  weatherRisk?: { droughtRisk: 'low' | 'medium' | 'high'; floodRisk: 'low' | 'medium' | 'high' };
+}
+
+/** The farmer's overall rating across every rated farm. Calculated by the database. */
+export interface OverallRating {
+  score: number;
+  riskLevel: RiskBand;
+  recommendedCreditLimit: number;
+  profitCapacity: number;
+  recommendedRepaymentPeriod: number;
+  assessedAt: string;
+  ratedFarms: number;
+  totalFarms: number;
+}
+
+/** What a farmer enters to add or change a farm. */
+export interface FarmInput {
+  id?: string;
+  name: string;
+  sizeHa: number;
+  region: string;
+  district: string;
+  community: string;
+  agroEcologicalZone: string;
+  landTenure: 'owned' | 'lease' | 'sharecrop';
+  primaryCrop: string;
+  irrigationAccess: boolean;
+  mechanisationAccess: boolean;
+  practicesCropRotation: boolean;
+  qualitySeeds: boolean;
+  fertilizerAccess: boolean;
+  tools: boolean;
+  subsidies: boolean;
+  roadAccess: boolean;
+  storageFacilities: boolean;
+  previousCrops: Record<string, boolean>;
+  latitude?: number;
+  longitude?: number;
 }
 
 export type Language = 'en' | 'tw' | 'ee' | 'ha' | 'da';

@@ -205,12 +205,16 @@ const SupplierPortal: React.FC = () => {
                           <p className="text-xs text-gray-500">{f.ghfaId}</p>
                         </td>
                         <td className="px-4 py-3 text-gray-700">
-                          {f.primaryCrop} · {f.sizeHa} ha
+                          {f.farmsCount > 1 ? `${f.farmsCount} farms · ` : ''}
+                          {f.primaryCrop} · {Math.round(f.sizeHa * 100) / 100} ha
                           <p className="text-xs text-gray-500">{[f.district, f.region].filter(Boolean).join(', ')}</p>
                         </td>
                         <td className="px-4 py-3">
                           <RiskBandBadge band={f.riskBand} />
                           <span className="ml-2 text-gray-600">{Math.round(f.score)}</span>
+                          {f.ratedFarms < f.farmsCount && (
+                            <p className="text-xs text-gray-500">{f.ratedFarms} of {f.farmsCount} farms rated</p>
+                          )}
                         </td>
                         <td className="px-4 py-3 text-gray-800">
                           {ghs(f.recommendedCreditLimit)}

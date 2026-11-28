@@ -20,22 +20,18 @@ import {
   FileCheck,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import {
-  centralIntelligence,
-  normalizeGhfaId,
-  type FarmerIntelligenceProfile,
-} from '../services/centralIntelligence';
-import type { AdminAugmentationData, SupplierRiskAssessment } from '../types';
+import { centralIntelligence } from '../services/centralIntelligence';
+import type { AdminAugmentationData, FarmProfile, SupplierRiskAssessment } from '../types';
 import FieldBoundaryMap from './FieldBoundaryMap';
 import ReportDialog from './supplier/ReportDialog';
 
 interface RiskAssessmentProps {
-  initialFarmerId?: string | null;
+  initialFarmId?: string | null;
   onProfileUpdated?: () => void;
 }
 
 const getDefaultAugmentation = (
-  profile?: FarmerIntelligenceProfile | null
+  profile?: FarmProfile | null
 ): AdminAugmentationData => {
   const existing = profile?.farmer.extendedData?.adminAugmentation;
   if (existing) return existing;
@@ -86,16 +82,16 @@ const getDefaultAugmentation = (
 };
 
 export default function RiskAssessment({
-  initialFarmerId,
+  initialFarmId,
   onProfileUpdated,
 }: RiskAssessmentProps) {
-  const [farmers, setFarmers] = useState<FarmerIntelligenceProfile[]>([]);
+  const [farmers, setFarmers] = useState<FarmProfile[]>([]);
   const [loadingFarmers, setLoadingFarmers] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'ready'>('all');
 
-  const [selectedFarmerId, setSelectedFarmerId] = useState<string>(initialFarmerId || '');
-  const [selectedProfile, setSelectedProfile] = useState<FarmerIntelligenceProfile | null>(null);
+  const [selectedFarmId, setSelectedFarmId] = useState<string>(initialFarmId || '');
+  const [selectedProfile, setSelectedProfile] = useState<FarmProfile | null>(null);
 
   // Admin Manual Augmentation State
   const [augmentation, setAugmentation] = useState<AdminAugmentationData>(
@@ -117,19 +113,17 @@ export default function RiskAssessment({
   const loadFarmers = useCallback(async () => {
     setLoadingFarmers(true);
     try {
-      const list = await centralIntelligence.getAllFarmers();
+      const list = await centralIntelligence.getAllFarms();
       setFarmers(list);
-      if (initialFarmerId) {
-        const target = list.find(
-          (p) => normalizeGhfaId(p.farmer.id) === normalizeGhfaId(initialFarmerId)
-        );
+      if (initialFarmId) {
+        const target = list.find((p) => p.farmId === initialFarmId);
         if (target) {
-          setSelectedFarmerId(target.farmer.id);
+          setSelectedFarmId(target.farmId);
           setSelectedProfile(target);
           setAugmentation(getDefaultAugmentation(target));
         }
-      } else if (!selectedFarmerId && list.length > 0) {
-        setSelectedFarmerId(list[0].farmer.id);
+      } else if (!selectedFarmId && list.length > 0) {
+        setSelectedFarmId(list[0].farmId);
         setSelectedProfile(list[0]);
         setAugmentation(getDefaultAugmentation(list[0]));
       }
@@ -138,15 +132,15 @@ export default function RiskAssessment({
     } finally {
       setLoadingFarmers(false);
     }
-  }, [initialFarmerId, selectedFarmerId]);
+  }, [initialFarmId, selectedFarmId]);
 
   useEffect(() => {
     loadFarmers();
   }, [loadFarmers]);
 
-  const handleSelectFarmer = async (farmerId: string) => {
-    setSelectedFarmerId(farmerId);
-    const profile = await centralIntelligence.getFarmerProfile(farmerId);
+  const handleSelectFarmer = async (farmId: string) => {
+    setSelectedFarmId(farmId);
+    const profile = await centralIntelligence.getFarmProfile(farmId);
     if (profile) {
       setSelectedProfile(profile);
       const defaultAug = getDefaultAugmentation(profile);
@@ -175,6 +169,7 @@ export default function RiskAssessment({
     const matchesSearch =
       !normalizedQuery ||
       idNorm.includes(normalizedQuery) ||
+      profile.farmName.toLowerCase().includes(searchTerm.trim().toLowerCase()) ||
       profile.farmer.fullName.toLowerCase().includes(searchTerm.trim().toLowerCase()) ||
       profile.farmer.location.region.toLowerCase().includes(searchTerm.trim().toLowerCase()) ||
       profile.farmer.location.district.toLowerCase().includes(searchTerm.trim().toLowerCase());
@@ -230,17 +225,17 @@ export default function RiskAssessment({
         : undefined;
 
       const result = await centralIntelligence.saveAdminAugmentation(
-        selectedProfile.farmer.id,
+        selectedProfile.farmId,
         augmentation,
         overrides
       );
 
-      setSelectedProfile(result.profile);
+      setSelectedProfile(result.farm);
       await loadFarmers();
       if (onProfileUpdated) onProfileUpdated();
 
       toast.success(
-        `Rating issued for ${result.profile.farmer.id} (${result.profile.farmer.fullName}).`
+        `Rating issued for ${result.farm.farmName} (${result.farm.farmer.fullName}).`
       );
       setActiveStepTab('output');
       setConfirmed(false);
@@ -284,10 +279,10 @@ export default function RiskAssessment({
           <div>
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <Search className="w-5 h-5 text-green-600" />
-              1. Choose a farmer
+              1. Choose a farm
             </h2>
             <p className="text-xs text-gray-500">
-              Search by BlueRake ID (for example GHFA001), name, district or region.
+              Search by BlueRake ID (for example GHFA001), name, farm name, district or region. Each farm is rated on its own.
             </p>
           </div>
 
@@ -320,7 +315,7 @@ export default function RiskAssessment({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by ID, name, district or region…"
+            placeholder="Search by ID, name, farm, district or region…"
             className="w-full pl-11 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-500 text-sm"
           />
         </div>
@@ -337,13 +332,13 @@ export default function RiskAssessment({
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 max-h-64 overflow-y-auto pr-1">
             {filteredFarmers.map((item) => {
-              const isSelected = item.farmer.id === selectedProfile?.farmer.id;
+              const isSelected = item.farmId === selectedProfile?.farmId;
               const isAugmented = Boolean(item.riskAssessment);
               return (
                 <button
-                  key={item.farmer.id}
+                  key={item.farmId}
                   type="button"
-                  onClick={() => handleSelectFarmer(item.farmer.id)}
+                  onClick={() => handleSelectFarmer(item.farmId)}
                   className={`text-left p-3.5 rounded-xl border transition-all flex items-start justify-between gap-2 ${
                     isSelected
                       ? 'border-green-600 bg-green-50/70 ring-2 ring-green-500/30'
@@ -360,7 +355,7 @@ export default function RiskAssessment({
                       </span>
                     </div>
                     <p className="text-xs text-gray-500 mt-1">
-                      {item.farmer.location.region} &bull; {item.farmer.farmSize} ha &bull;{' '}
+                      {item.farmName} &bull; {item.farmer.location.region} &bull; {item.farmer.farmSize} ha &bull;{' '}
                       {item.farmer.extendedData?.primaryCrop || 'Maize'}
                     </p>
                   </div>
@@ -388,7 +383,7 @@ export default function RiskAssessment({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 mb-5 border-b border-gray-200">
               <div className="flex items-center gap-3">
                 <span className="px-3.5 py-1.5 rounded-xl bg-green-700 text-white font-mono font-extrabold text-lg">
-                  {selectedProfile.farmer.id}
+                  {selectedProfile.farmer.id} · {selectedProfile.farmName}
                 </span>
                 <div>
                   <h3 className="text-xl font-bold text-gray-900">
@@ -439,7 +434,7 @@ export default function RiskAssessment({
                 <div className="space-y-1.5 text-xs">
                   <p className="flex justify-between">
                     <span className="text-gray-500">Farmer ID:</span>
-                    <strong className="font-mono text-gray-900">{selectedProfile.farmer.id}</strong>
+                    <strong className="font-mono text-gray-900">{selectedProfile.farmer.id} · {selectedProfile.farmName}</strong>
                   </p>
                   <p className="flex justify-between">
                     <span className="text-gray-500">Full Name:</span>
@@ -595,7 +590,7 @@ export default function RiskAssessment({
                   </h3>
                   <p className="text-sm text-gray-600 mt-1">
                     Enter what the field team found for{' '}
-                    <strong className="font-mono">{selectedProfile.farmer.id}</strong>.
+                    <strong className="font-mono">{selectedProfile.farmer.id} · {selectedProfile.farmName}</strong>.
                   </p>
                 </div>
 
@@ -608,8 +603,8 @@ export default function RiskAssessment({
 
                   <FieldBoundaryMap
                     profiles={farmers}
-                    selectedFarmerId={selectedFarmerId}
-                    onSelectFarmer={handleSelectFarmer}
+                    selectedFarmId={selectedFarmId}
+                    onSelectFarm={handleSelectFarmer}
                   />
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1162,7 +1157,7 @@ export default function RiskAssessment({
                           Calculated from the farmer's answers and your findings
                         </span>
                         <h4 className="text-lg font-bold mt-0.5">
-                          Rating preview for {selectedProfile.farmer.id}
+                          Rating preview for {selectedProfile.farmer.id} · {selectedProfile.farmName}
                         </h4>
                       </div>
                       <label className="inline-flex items-center gap-2 text-xs bg-slate-800 px-3 py-2 rounded-lg cursor-pointer border border-slate-700">
@@ -1314,7 +1309,7 @@ export default function RiskAssessment({
                           Visible to approved suppliers
                         </span>
                         <h3 className="text-2xl font-bold text-gray-900">
-                          Rating for {selectedProfile.farmer.id} &mdash;{' '}
+                          Rating for {selectedProfile.farmer.id} · {selectedProfile.farmName} &mdash;{' '}
                           {selectedProfile.farmer.fullName}
                         </h3>
                       </div>
@@ -1434,7 +1429,7 @@ export default function RiskAssessment({
                 <div className="text-center py-12 space-y-3">
                   <Clock className="w-12 h-12 text-amber-500 mx-auto" />
                   <h4 className="text-lg font-bold text-gray-900">
-                    No rating yet for {selectedProfile.farmer.id}
+                    No rating yet for {selectedProfile.farmer.id} · {selectedProfile.farmName}
                   </h4>
                   <p className="text-sm text-gray-600 max-w-md mx-auto">
                     Switch to <strong>Enter field findings</strong> to add the satellite, soil and extension review details and issue the rating.
