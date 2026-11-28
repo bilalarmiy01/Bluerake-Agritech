@@ -193,10 +193,9 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
 
           <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
             <div className="rounded-xl bg-white/70 p-4">
-              <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2 mb-2">
                 <span className="inline-block h-2 w-2 rounded-full bg-green-500" aria-hidden /> Your strengths
               </h2>
-              <p className="text-xs text-gray-500 mb-2">Helping your farm most, strongest first.</p>
               {strengths.length === 0 ? (
                 <p className="text-sm text-gray-600">No area is strong yet. Start with the focus areas.</p>
               ) : (
@@ -213,10 +212,9 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
             </div>
 
             <div className="rounded-xl bg-white/70 p-4">
-              <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+              <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2 mb-2">
                 <span className="inline-block h-2 w-2 rounded-full bg-amber-500" aria-hidden /> Where to focus
               </h2>
-              <p className="text-xs text-gray-500 mb-2">Work on these to get ready faster. Start at the top.</p>
               {focusAreas.length === 0 ? (
                 <p className="text-sm text-gray-600">Every area is strong. Keep farming well and repay on time.</p>
               ) : (
