@@ -722,11 +722,27 @@ LEFT JOIN agro_zones z ON z.id = fm.agro_zone_id
 LEFT JOIN farmer_repayment_record rr ON rr.farmer_id = f.id
 WHERE public.is_admin() OR public.is_approved_supplier();
 
+-- The supplier's own offers and supplies, with the farmer's name and repayment status.
+CREATE VIEW supplier_supply_list AS
+SELECT
+  sb.supply_id, sb.farmer_id, f.ghfa_number, f.full_name AS farmer_name, s.state, s.offered_on,
+  s.delivered_on, s.due_on, s.note, sb.total_due_ghs, sb.total_paid_ghs, sb.balance_ghs, sb.repayment_status,
+  (SELECT jsonb_agg(jsonb_build_object('product', p.name, 'unit', p.unit, 'quantity', i.quantity,
+                                       'unitPriceGhs', i.unit_price_ghs) ORDER BY p.name)
+     FROM supply_items i JOIN input_products p ON p.id = i.product_id WHERE i.supply_id = sb.supply_id) AS items
+FROM supply_balances sb
+JOIN supplies s ON s.id = sb.supply_id
+JOIN farmers f ON f.id = sb.farmer_id
+WHERE s.supplier_id = public.my_supplier_id() OR public.is_admin();
+
 -- What the farmer sees: offers and supplies addressed to them.
 CREATE VIEW farmer_supply_offers AS
 SELECT
   sb.supply_id, sup.name AS supplier_name, s.state, s.offered_on, s.delivered_on, s.due_on, s.note,
-  sb.total_due_ghs, sb.total_paid_ghs, sb.balance_ghs, sb.repayment_status
+  sb.total_due_ghs, sb.total_paid_ghs, sb.balance_ghs, sb.repayment_status,
+  (SELECT jsonb_agg(jsonb_build_object('product', p.name, 'unit', p.unit, 'quantity', i.quantity,
+                                       'unitPriceGhs', i.unit_price_ghs) ORDER BY p.name)
+     FROM supply_items i JOIN input_products p ON p.id = i.product_id WHERE i.supply_id = sb.supply_id) AS items
 FROM supply_balances sb
 JOIN supplies s ON s.id = sb.supply_id
 JOIN suppliers sup ON sup.id = s.supplier_id
@@ -852,6 +868,39 @@ BEGIN
   FROM public.farmers f WHERE f.id = p_farmer_id;
 
   RETURN v_result;
+END $$;
+
+-- A supplier offers inputs to a rated farmer: the offer and its items in one transaction.
+-- p_items: [{ productId, quantity, unitPriceGhs }]
+CREATE FUNCTION create_supply_offer(p_farmer_id uuid, p_due_on date, p_note text, p_items jsonb) RETURNS uuid
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
+AS $$
+DECLARE
+  v_id uuid;
+  v_season smallint;
+  e jsonb;
+BEGIN
+  IF NOT public.is_approved_supplier() THEN RAISE EXCEPTION 'Not authorised'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.risk_assessments WHERE farmer_id = p_farmer_id) THEN
+    RAISE EXCEPTION 'Farmer has not been rated yet';
+  END IF;
+  IF jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
+    RAISE EXCEPTION 'Add at least one item';
+  END IF;
+  IF p_due_on IS NOT NULL AND p_due_on <= current_date THEN
+    RAISE EXCEPTION 'The repayment due date must be in the future';
+  END IF;
+  v_season := public.ensure_season(
+    CASE WHEN extract(month FROM current_date) BETWEEN 3 AND 8 THEN 'Main' ELSE 'Minor' END,
+    extract(year FROM current_date)::int);
+  INSERT INTO public.supplies (supplier_id, farmer_id, season_id, due_on, note)
+  VALUES (public.my_supplier_id(), p_farmer_id, v_season, p_due_on, NULLIF(trim(p_note), ''))
+  RETURNING id INTO v_id;
+  FOR e IN SELECT value FROM jsonb_array_elements(p_items) LOOP
+    INSERT INTO public.supply_items (supply_id, product_id, quantity, unit_price_ghs)
+    VALUES (v_id, (e ->> 'productId')::int, (e ->> 'quantity')::numeric, (e ->> 'unitPriceGhs')::numeric);
+  END LOOP;
+  RETURN v_id;
 END $$;
 
 -- Lookup helpers: farmers and admins may add a place, crop, cooperative or season by name.
@@ -1351,10 +1400,10 @@ $backfill$;
 REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM anon;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon, PUBLIC;
 GRANT SELECT ON supply_balances, farmer_repayment_record, supplier_farmer_directory,
-                farmer_supply_offers, farmer_viewers TO authenticated;
+                supplier_supply_list, farmer_supply_offers, farmer_viewers TO authenticated;
 GRANT EXECUTE ON FUNCTION
   current_app_role(), my_farmer_id(), my_supplier_id(), is_approved_supplier(), is_admin(),
-  owns_farm(uuid), risk_band_for(numeric), respond_to_supply(uuid, boolean),
+  owns_farm(uuid), risk_band_for(numeric), respond_to_supply(uuid, boolean), create_supply_offer(uuid, date, text, jsonb),
   supplier_farm_report(uuid, text), admin_save_rating(uuid, jsonb), admin_add_demo_plot(jsonb),
   ensure_district(text, text), ensure_crop(text),
   ensure_cooperative(text), ensure_extension_officer(text), ensure_season(text, integer)
