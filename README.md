@@ -63,7 +63,7 @@ rating from the latest repayments.
 
 A farmer can have more than one farm and adds or changes them from their dashboard (the team can do the same from the
 Farmers tab). Each farm has its own soil, satellite, extension and field-map evidence and is **rated on its own**. The
-farmer's overall rating is derived by the database (), never stored: the latest rating of each
+farmer's overall rating is derived by the database (the `farmer_overall_rating` view), never stored: the latest rating of each
 rated farm, averaged by the farm's size at the time it was rated, with suggested credit limits added up. A farm that has
 not been rated yet is not counted. A rated farm cannot be deleted by the farmer, and editing a farm's size later does not
 change an old rating's weight, so neither can be used to lift the overall rating. Suppliers see one row per farmer in the
