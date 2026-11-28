@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { BarChart3, Calculator, FileText, Plus, RefreshCw, Search, Store, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { centralIntelligence, type FarmerIntelligenceProfile } from '../services/centralIntelligence';
@@ -22,12 +23,20 @@ type Module = 'farmers' | 'rate' | 'suppliers' | 'benchmarks';
 /** The BlueRake team's workspace. Not reachable by farmers or suppliers. */
 const CentralizedSystem: React.FC = () => {
   const [module, setModule] = useState<Module>('farmers');
+  const location = useLocation();
   const [farmers, setFarmers] = useState<FarmerIntelligenceProfile[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [rateFarmId, setRateFarmId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+
+  // "BlueRake" in the header means home: back to the first screen.
+  useEffect(() => {
+    setModule('farmers');
+    setExpandedId(null);
+    window.scrollTo({ top: 0 });
+  }, [location.key]);
   const [showAddFarmer, setShowAddFarmer] = useState(false);
   const [reportFor, setReportFor] = useState<FarmerIntelligenceProfile | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);

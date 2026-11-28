@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { FileText, Search } from 'lucide-react';
 import toast from 'react-hot-toast';
 import {
@@ -34,6 +35,15 @@ const SupplierPortal: React.FC = () => {
   const [query, setQuery] = useState('');
   const [reportFor, setReportFor] = useState<DirectoryEntry | null>(null);
   const [offerFor, setOfferFor] = useState<DirectoryEntry | null>(null);
+  const location = useLocation();
+
+  // "BlueRake" in the header means home: back to the farmers list.
+  useEffect(() => {
+    setTab('farmers');
+    setReportFor(null);
+    setOfferFor(null);
+    window.scrollTo({ top: 0 });
+  }, [location.key]);
 
   const loadFarmers = useCallback(async () => {
     try {

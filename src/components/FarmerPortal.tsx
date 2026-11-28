@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { centralIntelligence, type FarmerIntelligenceProfile } from '../services/centralIntelligence';
 import FarmerRegistration from './farmer/FarmerRegistration';
 import FarmerDashboard from './farmer/FarmerDashboard';
@@ -10,6 +11,12 @@ import FarmerDashboard from './farmer/FarmerDashboard';
 const FarmerPortal: React.FC = () => {
   const [profile, setProfile] = useState<FarmerIntelligenceProfile | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
+  const location = useLocation();
+
+  // "BlueRake" in the header means home: back to the top of the dashboard.
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [location.key]);
 
   const load = useCallback(async () => {
     try {
