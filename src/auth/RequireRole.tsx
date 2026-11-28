@@ -22,10 +22,7 @@ const RequireRole: React.FC<{ role: UserRole; children: React.ReactNode }> = ({ 
     return (
       <div className="max-w-md mx-auto my-24 bg-white rounded-xl shadow p-8 text-center">
         <h1 className="text-xl font-bold text-gray-900">Your account is not ready yet</h1>
-        <p className="mt-2 text-gray-600">
-          We could not find a farmer or supplier profile for {auth.session.user.email}. Please sign out and register
-          again, or contact BlueRake support.
-        </p>
+        <p className="mt-2 text-gray-600">{auth.roleProblem}</p>
         <button
           onClick={() => void auth.signOut()}
           className="mt-6 px-4 py-2 rounded-lg bg-green-600 text-white font-medium hover:bg-green-700"

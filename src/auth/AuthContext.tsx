@@ -20,7 +20,9 @@ interface AuthState {
   loading: boolean;
   session: Session | null;
   role: UserRole | null;
-  signIn: (email: string, password: string) => Promise<UserRole | null>;
+  /** Why a signed-in user has no role, in words they can act on. Null when there is no problem. */
+  roleProblem: string | null;
+  signIn: (email: string, password: string) => Promise<{ role: UserRole | null; problem: string | null }>;
   /** Returns true when the user is signed in straight away, false when they must confirm their email first. */
   signUp: (input: SignUpInput) => Promise<boolean>;
   signOut: () => Promise<void>;
@@ -32,16 +34,36 @@ const AuthContext = createContext<AuthState | undefined>(undefined);
 export const homePathFor = (role: UserRole | null): string =>
   role === 'farmer' ? '/farmer' : role === 'supplier' ? '/supplier' : role === 'admin' ? '/admin' : '/';
 
-async function fetchRole(): Promise<UserRole | null> {
+interface RoleResult {
+  role: UserRole | null;
+  problem: string | null;
+}
+
+async function fetchRole(): Promise<RoleResult> {
   const { data, error } = await supabase.rpc('current_app_role');
-  if (error) return null;
-  return (data as UserRole | null) ?? null;
+  if (error) {
+    const missing = error.code === 'PGRST202' || /current_app_role|schema cache|does not exist/i.test(error.message);
+    return {
+      role: null,
+      problem: missing
+        ? 'The database has not been set up for this project yet. Apply the latest database migration in Supabase, then sign in again.'
+        : `We could not check your account: ${error.message}`,
+    };
+  }
+  const role = (data as UserRole | null) ?? null;
+  return {
+    role,
+    problem: role
+      ? null
+      : 'This account has no farmer or supplier profile attached. This happens when the account was created before the database was set up. Register a new account, or ask a BlueRake team member to attach a role.',
+  };
 }
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [loading, setLoading] = useState(true);
   const [session, setSession] = useState<Session | null>(null);
   const [role, setRole] = useState<UserRole | null>(null);
+  const [roleProblem, setRoleProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -50,12 +72,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!active) return;
       setSession(next);
       if (next) {
+        setLoading(true); // hold the portals back until we know the role
         const r = await fetchRole();
         if (!active) return;
-        setRole(r);
-        void loadRiskBands();
+        setRole(r.role);
+        setRoleProblem(r.problem);
+        if (r.role) void loadRiskBands();
       } else {
         setRole(null);
+        setRoleProblem(null);
       }
       setLoading(false);
     };
@@ -106,8 +131,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const value = useMemo(
-    () => ({ loading, session, role, signIn, signUp, signOut, sendPasswordReset }),
-    [loading, session, role, signIn, signUp, signOut, sendPasswordReset]
+    () => ({ loading, session, role, roleProblem, signIn, signUp, signOut, sendPasswordReset }),
+    [loading, session, role, roleProblem, signIn, signUp, signOut, sendPasswordReset]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

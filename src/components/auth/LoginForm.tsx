@@ -17,6 +17,7 @@ const LoginForm = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [resetSent, setResetSent] = useState(false);
+  const [signInProblem, setSignInProblem] = useState<string | null>(null);
 
   // Already signed in: go straight to your own page.
   if (!auth.loading && auth.session && auth.role) {
@@ -25,9 +26,14 @@ const LoginForm = () => {
 
   const onSubmit = async (data: LoginFormData) => {
     try {
-      const role = await auth.signIn(data.email, data.password);
+      const { role, problem } = await auth.signIn(data.email, data.password);
+      if (!role) {
+        // Signed in, but nothing to show them. Say why instead of dropping them on the home page.
+        setSignInProblem(problem);
+        return;
+      }
       const from = (location.state as { from?: string } | null)?.from;
-      const target = from && role && from.startsWith(homePathFor(role)) ? from : homePathFor(role);
+      const target = from && from.startsWith(homePathFor(role)) ? from : homePathFor(role);
       navigate(target, { replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'We could not sign you in. Please try again.');
@@ -53,6 +59,16 @@ const LoginForm = () => {
         </div>
 
         <form className="mt-8 space-y-6" onSubmit={handleSubmit(onSubmit)}>
+          {(signInProblem || (auth.session && !auth.loading && !auth.role && auth.roleProblem)) && (
+            <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900" role="alert">
+              <p className="font-semibold">You are signed in, but we cannot open your page yet.</p>
+              <p className="mt-1">{signInProblem ?? auth.roleProblem}</p>
+              <button type="button" onClick={() => void auth.signOut()} className="mt-2 underline font-medium">
+                Sign out
+              </button>
+            </div>
+          )}
+
           <div className="space-y-4">
             <div>
               <label htmlFor="email" className="block text-sm font-medium text-gray-700">
