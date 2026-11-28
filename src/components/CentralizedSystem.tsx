@@ -373,9 +373,7 @@ const CentralizedSystem: React.FC = () => {
           )}
 
           {module === 'benchmarks' && (
-            <div className="bg-white rounded-xl shadow">
-              <DemoPlotManagement />
-            </div>
+            <DemoPlotManagement />
           )}
         </div>
       </div>

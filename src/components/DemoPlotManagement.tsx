@@ -1,258 +1,217 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
+import { Plus, Search } from 'lucide-react';
 import { centralIntelligence } from '../services/centralIntelligence';
-import { Plus, Search, Filter, BarChart3, MapPin, Calendar, TrendingUp, Leaf } from 'lucide-react';
 import type { DemoPlot } from '../types';
+import { ghs } from '../lib/format';
 import AddDemoPlotForm from './AddDemoPlotForm';
 
+const STANDARD_ZONES = ['Forest Zone', 'Transition Zone', 'Guinea Savanna', 'Coastal Savanna', 'Sudan Savanna'];
+
+const average = (values: number[]): number | null =>
+  values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length;
+
+const t1 = (n: number | null): string => (n === null ? '–' : n.toFixed(1));
+
+/**
+ * Model farms: plots grown to best practice. Their yield is what a farm's expected yield is
+ * compared with when the team reviews it, so the team needs to see what exists and where
+ * there is none.
+ */
 const DemoPlotManagement = () => {
-  const [activeTab, setActiveTab] = useState<'overview' | 'plots' | 'add'>('overview');
-  const [searchTerm, setSearchTerm] = useState('');
-  const [filterZone, setFilterZone] = useState<string>('all');
-  const [showAddForm, setShowAddForm] = useState(false);
+  const [plots, setPlots] = useState<DemoPlot[] | null>(null);
+  const [search, setSearch] = useState('');
+  const [zone, setZone] = useState('all');
+  const [showAdd, setShowAdd] = useState(false);
 
-  const [demoPlots, setDemoPlots] = useState<DemoPlot[]>([]);
-
-  const loadPlots = useCallback(async () => {
+  const load = useCallback(async () => {
     try {
-      setDemoPlots(await centralIntelligence.getDemoPlots());
+      setPlots(await centralIntelligence.getDemoPlots());
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'We could not load the model farms.');
+      setPlots((p) => p ?? []);
     }
   }, []);
 
   useEffect(() => {
-    void loadPlots();
-  }, [loadPlots]);
+    void load();
+  }, [load]);
 
-  const agroEcologicalZones = ['Forest Zone', 'Coastal Savanna', 'Guinea Savanna', 'Sudan Savanna'];
-  
-  const filteredPlots = demoPlots.filter(plot => {
-    const matchesSearch = plot.cropType.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         plot.variety.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         plot.agroEcologicalZone.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesZone = filterZone === 'all' || plot.agroEcologicalZone === filterZone;
-    return matchesSearch && matchesZone;
-  });
+  const zones = useMemo(
+    () => [...new Set([...STANDARD_ZONES, ...(plots ?? []).map((p) => p.agroEcologicalZone).filter(Boolean)])],
+    [plots]
+  );
 
-  const calculateAverageYield = (zone: string, crop: string) => {
-    const zonePlots = demoPlots.filter(p => p.agroEcologicalZone === zone && p.cropType === crop);
-    if (zonePlots.length === 0) return 0;
-    return zonePlots.reduce((sum, plot) => sum + plot.yieldAchieved, 0) / zonePlots.length;
-  };
+  const shown = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return (plots ?? []).filter(
+      (p) =>
+        (zone === 'all' || p.agroEcologicalZone === zone) &&
+        (!q ||
+          p.cropType.toLowerCase().includes(q) ||
+          p.variety.toLowerCase().includes(q) ||
+          p.agroEcologicalZone.toLowerCase().includes(q))
+    );
+  }, [plots, search, zone]);
+
+  const all = plots ?? [];
+  const covered = new Set(all.map((p) => p.agroEcologicalZone)).size;
+  const crops = new Set(all.map((p) => p.cropType)).size;
+  const avgYield = average(all.map((p) => p.yieldAchieved));
+
+  const stat = (label: string, value: string) => (
+    <div className="rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
+      <p className="text-xs text-gray-500">{label}</p>
+      <p className="text-xl font-semibold text-gray-900">{value}</p>
+    </div>
+  );
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h1 className="text-3xl font-bold text-gray-900">Demo Plot Management</h1>
+    <div className="bg-white rounded-xl shadow p-6 space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-gray-900">Model farms</h2>
+          <p className="text-sm text-gray-500 max-w-xl">
+            Plots grown to best practice. When you review a farm, use the yield of a model farm in the same zone growing
+            the same crop as its benchmark.
+          </p>
+        </div>
         <button
-          onClick={() => setShowAddForm(true)}
-          className="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded-lg flex items-center gap-2"
+          onClick={() => setShowAdd(true)}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
         >
-          <Plus className="w-5 h-5" />
-          Add Demo Plot
+          <Plus className="h-4 w-4" /> Add a model farm
         </button>
       </div>
 
-      {/* Tab Navigation */}
-      <div className="border-b border-gray-200">
-        <nav className="flex space-x-8">
+      {plots === null ? (
+        <p className="text-gray-500">Loading…</p>
+      ) : all.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-gray-300 p-10 text-center">
+          <p className="font-medium text-gray-900">No model farms yet</p>
+          <p className="mt-1 text-sm text-gray-600 max-w-md mx-auto">
+            Add the first one to give farm reviews a yield to compare against. Record its zone, crop, variety and what it
+            yielded.
+          </p>
           <button
-            onClick={() => setActiveTab('overview')}
-            className={`py-2 px-1 border-b-2 font-medium text-sm ${
-              activeTab === 'overview'
-                ? 'border-green-500 text-green-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
+            onClick={() => setShowAdd(true)}
+            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
           >
-            Overview
+            <Plus className="h-4 w-4" /> Add a model farm
           </button>
-          <button
-            onClick={() => setActiveTab('plots')}
-            className={`py-2 px-1 border-b-2 font-medium text-sm ${
-              activeTab === 'plots'
-                ? 'border-green-500 text-green-600'
-                : 'border-transparent text-gray-500 hover:text-gray-700'
-            }`}
-          >
-            Demo Plots
-          </button>
-        </nav>
-      </div>
-
-      {/* Tab Content */}
-      {activeTab === 'overview' && (
-        <div className="space-y-6">
-          {/* Summary Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-            <div className="bg-white p-6 rounded-xl shadow-sm">
-              <div className="flex items-center gap-4">
-                <div className="bg-green-100 p-3 rounded-lg">
-                  <BarChart3 className="w-6 h-6 text-green-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600">Total Plots</p>
-                  <p className="text-2xl font-semibold">{demoPlots.length}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white p-6 rounded-xl shadow-sm">
-              <div className="flex items-center gap-4">
-                <div className="bg-blue-100 p-3 rounded-lg">
-                  <MapPin className="w-6 h-6 text-blue-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600">Agro-Ecological Zones</p>
-                  <p className="text-2xl font-semibold">{agroEcologicalZones.length}</p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white p-6 rounded-xl shadow-sm">
-              <div className="flex items-center gap-4">
-                <div className="bg-purple-100 p-3 rounded-lg">
-                  <TrendingUp className="w-6 h-6 text-purple-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600">Avg Yield</p>
-                  <p className="text-2xl font-semibold">
-                    {demoPlots.length ? (demoPlots.reduce((sum, plot) => sum + plot.yieldAchieved, 0) / demoPlots.length).toFixed(1) : '–'} MT/ha
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="bg-white p-6 rounded-xl shadow-sm">
-              <div className="flex items-center gap-4">
-                <div className="bg-orange-100 p-3 rounded-lg">
-                  <Leaf className="w-6 h-6 text-orange-600" />
-                </div>
-                <div>
-                  <p className="text-sm text-gray-600">Crop Types</p>
-                  <p className="text-2xl font-semibold">
-                    {new Set(demoPlots.map(plot => plot.cropType)).size}
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Zone Performance */}
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h2 className="text-xl font-semibold mb-4">Performance by Agro-Ecological Zone</h2>
-            <div className="space-y-4">
-              {agroEcologicalZones.map(zone => {
-                const zonePlots = demoPlots.filter(p => p.agroEcologicalZone === zone);
-                const avgYield = zonePlots.length > 0 
-                  ? zonePlots.reduce((sum, plot) => sum + plot.yieldAchieved, 0) / zonePlots.length 
-                  : 0;
-                
-                return (
-                  <div key={zone} className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
-                    <div>
-                      <h3 className="font-medium text-gray-800">{zone}</h3>
-                      <p className="text-sm text-gray-600">{zonePlots.length} demo plots</p>
-                    </div>
-                    <div className="text-right">
-                      <p className="text-lg font-semibold text-green-600">{avgYield.toFixed(1)} MT/ha</p>
-                      <p className="text-sm text-gray-500">Average yield</p>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
         </div>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            {stat('Model farms', String(all.length))}
+            {stat('Zones covered', `${covered} of ${zones.length}`)}
+            {stat('Crops', String(crops))}
+            {stat('Average yield', avgYield === null ? '–' : `${t1(avgYield)} t/ha`)}
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold text-gray-900 mb-2">Coverage by zone</h3>
+            <div className="overflow-x-auto border border-gray-200 rounded-lg">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                  <tr>
+                    <th className="px-4 py-2">Zone</th>
+                    <th className="px-4 py-2">Model farms</th>
+                    <th className="px-4 py-2">Crops</th>
+                    <th className="px-4 py-2 text-right">Average yield</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100">
+                  {zones.map((z) => {
+                    const inZone = all.filter((p) => p.agroEcologicalZone === z);
+                    return (
+                      <tr key={z}>
+                        <td className="px-4 py-2 font-medium text-gray-900">{z}</td>
+                        <td className="px-4 py-2 text-gray-700">{inZone.length || <span className="text-amber-700">None yet</span>}</td>
+                        <td className="px-4 py-2 text-gray-600">{[...new Set(inZone.map((p) => p.cropType))].join(', ') || '–'}</td>
+                        <td className="px-4 py-2 text-right text-gray-900">
+                          {inZone.length ? `${t1(average(inZone.map((p) => p.yieldAchieved)))} t/ha` : '–'}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div>
+            <div className="flex flex-wrap items-center gap-3 mb-2">
+              <h3 className="text-sm font-semibold text-gray-900 mr-auto">All model farms</h3>
+              <div className="relative">
+                <Search className="h-4 w-4 absolute left-3 top-2.5 text-gray-400" />
+                <input
+                  aria-label="Search model farms"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search crop, variety or zone"
+                  className="pl-9 pr-3 py-2 w-64 border border-gray-300 rounded-lg text-sm"
+                />
+              </div>
+              <select
+                aria-label="Zone"
+                value={zone}
+                onChange={(e) => setZone(e.target.value)}
+                className="px-3 py-2 border border-gray-300 rounded-lg text-sm bg-white"
+              >
+                <option value="all">All zones</option>
+                {zones.map((z) => (
+                  <option key={z} value={z}>{z}</option>
+                ))}
+              </select>
+            </div>
+            <div className="overflow-x-auto border border-gray-200 rounded-lg">
+              {shown.length === 0 ? (
+                <p className="p-4 text-sm text-gray-600">No model farms match.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-500">
+                    <tr>
+                      <th className="px-4 py-2">Crop and variety</th>
+                      <th className="px-4 py-2">Zone</th>
+                      <th className="px-4 py-2">Season</th>
+                      <th className="px-4 py-2 text-right">Yield</th>
+                      <th className="px-4 py-2 text-right">Profit</th>
+                      <th className="px-4 py-2 text-right">Soil fertility</th>
+                      <th className="px-4 py-2">Field officer</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-100">
+                    {shown.map((p) => (
+                      <tr key={p.id} className="hover:bg-gray-50">
+                        <td className="px-4 py-2 font-medium text-gray-900">
+                          {p.cropType}
+                          <span className="block text-xs font-normal text-gray-500">{p.variety}</span>
+                        </td>
+                        <td className="px-4 py-2 text-gray-700">{p.agroEcologicalZone}</td>
+                        <td className="px-4 py-2 text-gray-700">{p.season} {p.year}</td>
+                        <td className="px-4 py-2 text-right text-gray-900">{t1(p.yieldAchieved)} t/ha</td>
+                        <td className="px-4 py-2 text-right text-gray-900">{ghs(p.profit)}</td>
+                        <td className="px-4 py-2 text-right text-gray-700">
+                          {p.soilTestResults.soilFertilityScore ? `${Math.round(p.soilTestResults.soilFertilityScore)} / 100` : '–'}
+                        </td>
+                        <td className="px-4 py-2 text-gray-700">{p.extensionOfficer || '–'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </div>
+        </>
       )}
 
-      {activeTab === 'plots' && (
-        <div className="space-y-6">
-          {/* Filters */}
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <div className="flex flex-col md:flex-row gap-4 items-center justify-between">
-              <div className="flex gap-4 items-center">
-                <div className="relative">
-                  <Search className="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Search plots..."
-                    value={searchTerm}
-                    onChange={(e) => setSearchTerm(e.target.value)}
-                    className="pl-10 pr-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                  />
-                </div>
-
-                <select
-                  value={filterZone}
-                  onChange={(e) => setFilterZone(e.target.value)}
-                  className="px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-green-500 focus:border-transparent"
-                >
-                  <option value="all">All Zones</option>
-                  {agroEcologicalZones.map(zone => (
-                    <option key={zone} value={zone}>{zone}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
-
-          {/* Demo Plots Grid */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {filteredPlots.map(plot => (
-              <div key={plot.id} className="bg-white rounded-lg shadow-md p-6">
-                <div className="flex items-start justify-between mb-4">
-                  <div>
-                    <h3 className="text-lg font-semibold text-gray-800">{plot.cropType} - {plot.variety}</h3>
-                    <p className="text-sm text-gray-600">{plot.agroEcologicalZone}</p>
-                  </div>
-                  <span className="px-2 py-1 bg-green-100 text-green-800 rounded text-sm">
-                    {plot.season} {plot.year}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 mb-4">
-                  <div>
-                    <p className="text-sm text-gray-600">Yield Achieved</p>
-                    <p className="text-xl font-semibold text-green-600">{plot.yieldAchieved} MT/ha</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-gray-600">Profit</p>
-                    <p className="text-xl font-semibold text-blue-600">GH₵{plot.profit.toLocaleString()}</p>
-                  </div>
-                </div>
-
-                <div className="space-y-2 mb-4">
-                  <div className="flex justify-between text-sm">
-                    <span>Soil Fertility Score</span>
-                    <span>{plot.soilTestResults.soilFertilityScore}%</span>
-                  </div>
-                  <div className="w-full bg-gray-200 rounded-full h-2">
-                    <div
-                      className="bg-green-600 h-2 rounded-full"
-                      style={{ width: `${plot.soilTestResults.soilFertilityScore}%` }}
-                    />
-                  </div>
-                </div>
-
-                <div className="text-sm text-gray-600">
-                  <p><strong>Extension Officer:</strong> {plot.extensionOfficer}</p>
-                  <p><strong>Production Cost:</strong> GH₵{plot.productionCost.toLocaleString()}</p>
-                  <p><strong>Market Price:</strong> GH₵{plot.marketPrice}/MT</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Add Demo Plot Form Modal */}
-      {showAddForm && (
+      {showAdd && (
         <AddDemoPlotForm
-          onClose={() => setShowAddForm(false)}
+          onClose={() => setShowAdd(false)}
           onDemoPlotAdded={() => {
-            setShowAddForm(false);
-            void loadPlots();
+            setShowAdd(false);
+            void load();
           }}
         />
       )}

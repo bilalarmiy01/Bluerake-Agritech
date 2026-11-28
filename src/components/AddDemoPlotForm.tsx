@@ -42,7 +42,7 @@ const AddDemoPlotForm: React.FC<AddDemoPlotFormProps> = ({ onClose, onDemoPlotAd
     { type: '', quantity: 0, cost: 0 }
   ]);
 
-  const agroEcologicalZones = ['Forest Zone', 'Coastal Savanna', 'Guinea Savanna', 'Sudan Savanna'];
+  const agroEcologicalZones = ['Forest Zone', 'Transition Zone', 'Guinea Savanna', 'Coastal Savanna', 'Sudan Savanna'];
   const cropTypes = ['Maize', 'Rice', 'Cassava', 'Yam', 'Cocoa', 'Plantain', 'Groundnuts', 'Oil Palm'];
   const seasons = ['Main', 'Minor'];
 
@@ -68,11 +68,11 @@ const AddDemoPlotForm: React.FC<AddDemoPlotFormProps> = ({ onClose, onDemoPlotAd
 
       await centralIntelligence.addDemoPlot(completeDemoPlot);
       
-      toast.success(`Demo plot for ${formData.cropType} - ${formData.variety} added successfully!`);
+      toast.success(`Model farm for ${formData.cropType} - ${formData.variety} added.`);
       onDemoPlotAdded(completeDemoPlot);
       onClose();
     } catch (error) {
-      toast.error(`Error adding demo plot: ${error}`);
+      toast.error(`We could not add the model farm: ${error instanceof Error ? error.message : error}`);
     }
   };
 
@@ -96,8 +96,8 @@ const AddDemoPlotForm: React.FC<AddDemoPlotFormProps> = ({ onClose, onDemoPlotAd
         <div className="sticky top-0 bg-white border-b border-gray-200 p-6">
           <div className="flex items-center justify-between">
             <div>
-              <h2 className="text-2xl font-bold text-gray-900">Add New Demo Plot</h2>
-              <p className="text-gray-600">Create a benchmark demo plot for farmer comparison</p>
+              <h2 className="text-2xl font-bold text-gray-900">Add a model farm</h2>
+              <p className="text-gray-600">A plot grown to best practice, used as the yield to compare farms against</p>
             </div>
             <button
               onClick={onClose}
@@ -489,7 +489,7 @@ const AddDemoPlotForm: React.FC<AddDemoPlotFormProps> = ({ onClose, onDemoPlotAd
               className="flex items-center gap-2 px-6 py-3 bg-green-600 text-white rounded-md hover:bg-green-700 font-medium"
             >
               <Save className="w-5 h-5" />
-              Create Demo Plot
+              Save model farm
             </button>
           </div>
         </form>
