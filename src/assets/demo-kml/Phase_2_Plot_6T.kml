@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2" xmlns:kml="http://www.opengis.net/kml/2.2" xmlns:atom="http://www.w3.org/2005/Atom">
+<Document id="1UYLmIs5PQq20Gz_qh4_DkSi09NZL_tmS">
+	<name>Phase 2 Plot 6T</name>
+	<visibility>0</visibility>
+	<gx:CascadingStyle kml:id="__managed_style_0EC0AC100540DABA53A8_highlight">
+		<Style>
+			<IconStyle>
+				<scale>1.2</scale>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>2</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<gx:CascadingStyle kml:id="__managed_style_0EC0AC100540DABA53A8_normal">
+		<Style>
+			<IconStyle>
+				<Icon>
+					<href>https://earth.google.com/earth/document/icon?color=1976d2&amp;id=2000&amp;scale=4</href>
+				</Icon>
+				<hotSpot x="64" y="128" xunits="pixels" yunits="insetPixels"/>
+			</IconStyle>
+			<LabelStyle>
+			</LabelStyle>
+			<LineStyle>
+				<color>ff2dc0fb</color>
+				<width>1.33333</width>
+			</LineStyle>
+			<PolyStyle>
+				<color>40ffffff</color>
+			</PolyStyle>
+			<BalloonStyle>
+			</BalloonStyle>
+		</Style>
+	</gx:CascadingStyle>
+	<StyleMap id="__managed_style_0EC0AC100540DABA53A8">
+		<Pair>
+			<key>normal</key>
+			<styleUrl>#__managed_style_0EC0AC100540DABA53A8_normal</styleUrl>
+		</Pair>
+		<Pair>
+			<key>highlight</key>
+			<styleUrl>#__managed_style_0EC0AC100540DABA53A8_highlight</styleUrl>
+		</Pair>
+	</StyleMap>
+	<Placemark id="04F2B57B9040D9DEF287">
+		<name>Phase 2 Plot 6T</name>
+		<LookAt>
+			<longitude>0.2599099216555811</longitude>
+			<latitude>5.996614748168096</latitude>
+			<altitude>7.821777956230093</altitude>
+			<heading>198.8260289898318</heading>
+			<tilt>0</tilt>
+			<gx:fovy>30.00000000626463</gx:fovy>
+			<range>1746.890471963561</range>
+			<altitudeMode>absolute</altitudeMode>
+		</LookAt>
+		<styleUrl>#__managed_style_0EC0AC100540DABA53A8</styleUrl>
+		<Polygon>
+			<outerBoundaryIs>
+				<LinearRing>
+					<coordinates>
+						0.2597350598224479,5.993008719890729,0 0.2603496619129686,5.991956818803757,0 0.2606225314974164,5.991748430507319,0 0.2612610991250919,5.994875395155902,0 0.2614678663855052,5.996015507030611,0 0.2614677922140562,5.996264766923228,0 0.2612657758763581,5.996637319300813,0 0.2613994788349028,5.997095543803157,0 0.261402027513391,5.997332845511365,0 0.2599316915696925,5.996633158711894,0 0.2597350598224479,5.993008719890729,0 
+					</coordinates>
+				</LinearRing>
+			</outerBoundaryIs>
+		</Polygon>
+	</Placemark>
+</Document>
+</kml>

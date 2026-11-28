@@ -107,7 +107,7 @@ export function extractGhfaNumber(id: string): number | null {
 }
 
 // Converts GHFA001 -> 00000000-0000-4000-8000-000000000001 for Postgres UUID columns
-function ghfaToUuid(id: string): string {
+export function ghfaToUuid(id: string): string {
   const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   if (uuidRegex.test(id)) return id;
   const num = extractGhfaNumber(id);
@@ -122,7 +122,7 @@ function ghfaToUuid(id: string): string {
   return `00000000-0000-4000-8000-${String(hash).padStart(12, '0')}`;
 }
 
-function uuidToGhfa(uuid: string, extendedData?: any): string {
+export function uuidToGhfa(uuid: string, extendedData?: any): string {
   if (extendedData?.ghfaId && isGhfaId(extendedData.ghfaId)) {
     return normalizeGhfaId(extendedData.ghfaId);
   }

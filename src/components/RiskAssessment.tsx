@@ -26,6 +26,7 @@ import {
   type FarmerIntelligenceProfile,
 } from '../services/centralIntelligence';
 import type { AdminAugmentationData, BankGradeRiskAssessment } from '../types';
+import FieldBoundaryMap from './FieldBoundaryMap';
 
 interface RiskAssessmentProps {
   initialFarmerId?: string | null;
@@ -615,6 +616,12 @@ export default function RiskAssessment({
                     <Satellite className="w-5 h-5 text-cyan-600" />
                     A. Earth Observation &amp; Geospatial Metrics (Satellite Imagery)
                   </h4>
+
+                  <FieldBoundaryMap
+                    profiles={farmers}
+                    selectedFarmerId={selectedFarmerId}
+                    onSelectFarmer={handleSelectFarmer}
+                  />
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                     <div>
