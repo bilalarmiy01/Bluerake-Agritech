@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Download, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { getFarmReport, type FarmReport } from '../../services/supplierService';
@@ -32,7 +33,8 @@ const ReportDialog: React.FC<Props> = ({ farmerId, farmerName, onClose, onOffer 
     setPrinting(true);
     try {
       setReport(await getFarmReport(farmerId, 'report_downloaded'));
-      setTimeout(() => window.print(), 50);
+      // Let React paint the print copy, then open the browser's print / Save as PDF.
+      requestAnimationFrame(() => requestAnimationFrame(() => window.print()));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'We could not prepare the report.');
     } finally {
@@ -63,7 +65,7 @@ const ReportDialog: React.FC<Props> = ({ farmerId, farmerName, onClose, onOffer 
             </button>
           </div>
         </div>
-        <div className="p-6 print-area">
+        <div className="p-6">
           {error ? (
             <p className="text-red-700" role="alert">{error}</p>
           ) : report ? (
@@ -73,6 +75,7 @@ const ReportDialog: React.FC<Props> = ({ farmerId, farmerName, onClose, onOffer 
           )}
         </div>
       </div>
+      {report && createPortal(<div id="print-root"><FarmReportView report={report} /></div>, document.body)}
     </div>
   );
 };

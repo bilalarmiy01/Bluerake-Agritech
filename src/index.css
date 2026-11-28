@@ -16,20 +16,46 @@
 }
 .bluerake-field-label::before { display: none; }
 
-/* Printing a farm report: show only the report, so "Save as PDF" gives a clean document. */
+/* Farm report PDF.
+   The report is printed from its own copy (#print-root), placed directly in <body>, so it flows across
+   as many A4 pages as it needs. Printing the pop-up itself would clip it to one page. */
+#print-root {
+  display: none;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  @page {
+    size: A4;
+    margin: 14mm;
   }
-  .print-area,
-  .print-area * {
-    visibility: visible;
+  html,
+  body {
+    background: #fff !important;
+    height: auto !important;
+    overflow: visible !important;
   }
-  .print-area {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    padding: 0;
+  body > #root {
+    display: none !important;
+  }
+  #print-root {
+    display: block;
+    color: #111827;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  #print-root * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+  #print-root section,
+  #print-root li,
+  #print-root header {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  #print-root h2,
+  #print-root h3 {
+    break-after: avoid;
+    page-break-after: avoid;
   }
 }
