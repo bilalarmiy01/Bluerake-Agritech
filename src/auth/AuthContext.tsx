@@ -119,7 +119,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         },
       },
     });
-    if (error) throw new Error(error.message);
+    if (error) {
+      if (/rate limit/i.test(error.message)) {
+        throw new Error(
+          'Too many sign-up emails have been sent in the last hour. Please wait a while and try again, or contact BlueRake.'
+        );
+      }
+      if (/already registered|already been registered/i.test(error.message)) {
+        throw new Error('There is already an account with this email. Try signing in instead.');
+      }
+      throw new Error(error.message);
+    }
     return Boolean(data.session);
   }, []);
 
