@@ -59,5 +59,14 @@ observation, extension review) and the supply and repayment record into a score 
 share repaid moves the score by up to 10 points either way. The team console's **Refresh** button recalculates a
 rating from the latest repayments.
 
+### Supplier reliability
+
+Suppliers get an automatic delivery record, never a manual score. Once a farmer accepts an offer, the supplier either
+delivers it or withdraws it. Delivered within 14 days of acceptance counts as on time. With at least 3 settled orders:
+90% or more delivered and mostly on time is **Reliable**, 70% or more is **Fair**, otherwise **Poor**; fewer than 3 is
+**New**. Farmers see the band on each offer, suppliers see their own record, and the team sees every supplier's in the
+Suppliers tab. The acceptance date is set by the farmer's answer and the delivery date by the database, so neither can
+be edited to look better.
+
 Known gaps: labour source, temperature trend and distance to market are not collected yet and use neutral values;
 "default risk" is the inverse of the score and is not yet calibrated on real outcomes.

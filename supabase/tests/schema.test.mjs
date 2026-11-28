@@ -68,8 +68,10 @@ await db.query(`insert into demo_plots (agro_ecological_zone, crop_type, variety
 try {
   await db.exec(fs.readFileSync(MIG + '20261128000000_input_supplier_3nf_schema.sql', 'utf8'));
   ok('migration applies', true);
+  await db.exec(fs.readFileSync(MIG + '20261129000000_supplier_reliability.sql', 'utf8'));
+  ok('supplier reliability migration applies', true);
 } catch (e) {
-  ok('migration applies', false, e.message);
+  ok('migrations apply', false, e.message);
   process.exit(1);
 }
 
@@ -276,6 +278,66 @@ r = await denied(U.farmer, `select supplier_name, jsonb_array_length(items) n fr
 ok('farmer sees offer items', r.rows?.[0]?.n === 2, JSON.stringify(r));
 r = await denied(U.farmer, `select * from supplier_supply_list`);
 ok('farmer cannot read supplier list view', r.rows?.length === 0);
+
+
+// ---- supplier reliability ---------------------------------------------------
+const reliability = async (uid) => denied(uid, `select band, accepted_count, delivered_count, withdrawn_after_accept_count, timed_count, on_time_count from supplier_reliability`);
+r = await reliability(U.supplier);
+ok('few settled orders -> New', r.rows?.length === 1 && r.rows[0].band === 'New', JSON.stringify(r.rows));
+
+const mkOffer = async () => {
+  const x = await denied(U.supplier, `select create_supply_offer('${F1}', current_date + 30, 'r', '[{"productId":${prod},"quantity":1,"unitPriceGhs":10}]'::jsonb) as id`);
+  return x.rows?.[0]?.id;
+};
+const accept = (id) => denied(U.farmer, `select respond_to_supply('${id}', true)`);
+const o2 = await mkOffer(), o3 = await mkOffer(), o4 = await mkOffer();
+await accept(o2); await accept(o3); await accept(o4);
+const acc = await one(`select accepted_on from supplies where id='${o2}'`);
+ok('acceptance date recorded by the farmer answer', String(acc.accepted_on).length > 0 && acc.accepted_on !== null);
+
+r = await denied(U.supplier, `update supplies set accepted_on = current_date - 30 where id='${o2}'`);
+ok('supplier cannot edit the acceptance date', !!r.error && /acceptance date/.test(r.error), r.error);
+
+r = await denied(U.supplier, `update supplies set state='delivered', delivered_on = current_date - 20, due_on = current_date + 30 where id='${o2}'`);
+const delivered = await one(`select delivered_on = current_date as today from supplies where id='${o2}'`);
+ok('back-dated delivery date is overwritten with today', !r.error && delivered.today === true, r.error);
+r = await denied(U.supplier, `update supplies set delivered_on = current_date - 20 where id='${o2}'`);
+ok('delivered supply cannot be edited afterwards', !!r.error && /cannot be changed/.test(r.error), r.error);
+r = await denied(U.supplier, `update supplies set state='delivered', due_on = current_date + 30 where id='${o3}'`);
+ok('second delivery', !r.error, r.error);
+r = await reliability(U.supplier);
+ok('4 delivered, none withdrawn, all on time -> Reliable', r.rows?.[0]?.band === 'Reliable' && r.rows[0].delivered_count === 4 && r.rows[0].on_time_count >= 2, JSON.stringify(r.rows));
+
+r = await denied(U.supplier, `update supplies set state='cancelled' where id='${o4}'`);
+ok('supplier withdraws an accepted order', !r.error, r.error);
+r = await reliability(U.supplier);
+ok('withdrawing after acceptance drops to Fair (4 of 5)', r.rows?.[0]?.band === 'Fair' && r.rows[0].withdrawn_after_accept_count === 1, JSON.stringify(r.rows));
+
+const o5 = await mkOffer();
+r = await denied(U.supplier, `update supplies set state='cancelled' where id='${o5}'`);
+r = await reliability(U.supplier);
+ok('withdrawing an unanswered offer is not held against them', r.rows?.[0]?.withdrawn_after_accept_count === 1 && r.rows[0].band === 'Fair', JSON.stringify(r.rows));
+
+r = await denied(U.farmer, `select supplier_name, supplier_reliability, supplier_delivered_count from farmer_supply_offers where supply_id='${o2}'`);
+ok('farmer sees the supplier band on the offer', r.rows?.[0]?.supplier_reliability === 'Fair' && r.rows[0].supplier_delivered_count === 4, JSON.stringify(r.rows));
+r = await denied(U.farmer, `select * from supplier_reliability`);
+ok('farmer cannot read the reliability view directly', r.rows?.length === 0);
+r = await denied(U.farmer, `select * from supplier_reliability_calc`);
+ok('calculation view is not readable by app users', !!r.error);
+r = await denied(U.supplier2, `select supplier_id from supplier_reliability`);
+ok('another supplier sees only their own row', r.rows?.length === 1 && r.rows[0].supplier_id !== sup, JSON.stringify(r.rows));
+r = await denied(U.admin, `select count(*)::int n from supplier_reliability`);
+ok('admin sees every supplier', r.rows?.[0]?.n === 2, JSON.stringify(r.rows));
+ok('anon has no access to reliability', (await one(`select has_table_privilege('anon','supplier_reliability','select') a`)).a === false);
+
+// A poor supplier: accepts then withdraws most orders.
+const poorSupplier = (await one(`select id from suppliers where user_id='${U.supplier2}'`)).id;
+await db.query(`update suppliers set approved=true where id='${poorSupplier}'`);
+for (const st of ['cancelled', 'cancelled', 'cancelled', 'delivered']) {
+  await db.query(`insert into supplies (supplier_id,farmer_id,season_id,state,accepted_on,delivered_on,due_on) values ('${poorSupplier}','${F1}',${season},'${st}',current_date - 3,${st === 'delivered' ? 'current_date' : 'null'},${st === 'delivered' ? 'current_date + 5' : 'null'})`);
+}
+r = await denied(U.supplier2, `select band from supplier_reliability`);
+ok('mostly withdrawn after acceptance -> Poor', r.rows?.[0]?.band === 'Poor', JSON.stringify(r.rows));
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures ? 1 : 0);
