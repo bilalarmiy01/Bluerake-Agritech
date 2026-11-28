@@ -71,6 +71,12 @@ const REPAYMENT_TEXT: Record<string, string> = {
   defaulted: 'Overdue',
 };
 
+const MiniBar: React.FC<{ value: number; color: string }> = ({ value, color }) => (
+  <span className="h-1.5 w-16 shrink-0 rounded-full bg-gray-200 overflow-hidden" aria-hidden>
+    <span className={`block h-full rounded-full ${color}`} style={{ width: `${Math.round(value * 100)}%` }} />
+  </span>
+);
+
 interface Props {
   profile: FarmerIntelligenceProfile;
 }
@@ -176,67 +182,53 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
             </p>
           )}
 
-          <div className="mt-6 space-y-6">
-            <div className="rounded-xl bg-white/70 p-5">
-              <h2 className="font-semibold text-gray-900 flex items-center gap-2">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" aria-hidden /> Your strengths
+          <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+            <div className="rounded-xl bg-white/70 p-4">
+              <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                <span className="inline-block h-2 w-2 rounded-full bg-green-500" aria-hidden /> Your strengths
               </h2>
-              <p className="text-xs text-gray-500 mb-3">What is helping your rating most, strongest first.</p>
+              <p className="text-xs text-gray-500 mb-2">Helping your rating most, strongest first.</p>
               {strengths.length === 0 ? (
-                <p className="text-sm text-gray-600">No area is strong yet. Start with the focus areas below.</p>
+                <p className="text-sm text-gray-600">No area is strong yet. Start with the focus areas.</p>
               ) : (
-                <ol className="space-y-3">
+                <ol className="space-y-1.5">
                   {strengths.map((f, i) => (
-                    <li key={f.key}>
-                      <div className="flex justify-between text-sm text-gray-800">
-                        <span><span className="text-gray-400 mr-2">{i + 1}.</span>{f.label}</span>
-                        <span className="text-green-700 font-medium">Strong</span>
-                      </div>
-                      <div className="mt-1 h-2 rounded-full bg-gray-100 overflow-hidden" aria-hidden>
-                        <div className="h-full rounded-full bg-green-500" style={{ width: `${Math.round(f.value * 100)}%` }} />
-                      </div>
+                    <li key={f.key} className="flex items-center gap-2 text-sm">
+                      <span className="w-4 text-xs text-gray-400">{i + 1}.</span>
+                      <span className="flex-1 text-gray-800">{f.label}</span>
+                      <MiniBar value={f.value} color="bg-green-500" />
                     </li>
                   ))}
                 </ol>
               )}
             </div>
 
-            <div className="rounded-xl bg-white/70 p-5">
-              <h2 className="font-semibold text-gray-900 flex items-center gap-2">
-                <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden /> Where to focus
+            <div className="rounded-xl bg-white/70 p-4">
+              <h2 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
+                <span className="inline-block h-2 w-2 rounded-full bg-amber-500" aria-hidden /> Where to focus
               </h2>
-              <p className="text-xs text-gray-500 mb-3">
-                Improving these will raise your rating. Start at the top, the weakest area.
-              </p>
+              <p className="text-xs text-gray-500 mb-2">Improve these to raise your rating. Start at the top.</p>
               {focusAreas.length === 0 ? (
                 <p className="text-sm text-gray-600">Every area is strong. Keep farming well and repay on time.</p>
               ) : (
-                <ol className="space-y-4">
+                <ol className="space-y-2.5">
                   {focusAreas.map((f, i) => {
                     const weak = f.value < 0.45;
                     return (
                       <li key={f.key}>
-                        <div className="flex justify-between items-center text-sm text-gray-800">
-                          <span>
-                            <span className="text-gray-400 mr-2">{i + 1}.</span>
+                        <div className="flex items-center gap-2 text-sm">
+                          <span className="w-4 text-xs text-gray-400">{i + 1}.</span>
+                          <span className="flex-1 text-gray-800">
                             {f.label}
                             {i === 0 && (
-                              <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">
+                              <span className="ml-2 px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-semibold">
                                 Start here
                               </span>
                             )}
                           </span>
-                          <span className={weak ? 'text-red-700 font-medium' : 'text-amber-700 font-medium'}>
-                            {weak ? 'Needs work' : 'Fair'}
-                          </span>
+                          <MiniBar value={f.value} color={weak ? 'bg-red-500' : 'bg-amber-500'} />
                         </div>
-                        <div className="mt-1 h-2 rounded-full bg-gray-100 overflow-hidden" aria-hidden>
-                          <div
-                            className={`h-full rounded-full ${weak ? 'bg-red-500' : 'bg-amber-500'}`}
-                            style={{ width: `${Math.round(f.value * 100)}%` }}
-                          />
-                        </div>
-                        <p className="mt-1.5 text-sm text-gray-600">{FOCUS_TIPS[f.key]}</p>
+                        <p className="pl-6 text-xs text-gray-600">{FOCUS_TIPS[f.key]}</p>
                       </li>
                     );
                   })}
@@ -245,9 +237,9 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
             </div>
 
             {rating.recommendations.length > 0 && (
-              <div className="rounded-xl bg-white/70 p-5">
-                <h2 className="font-semibold text-gray-900 mb-2">More advice for you</h2>
-                <ul className="space-y-2 text-sm text-gray-800 list-disc pl-5">
+              <div className="rounded-xl bg-white/70 p-4 md:col-span-2">
+                <h2 className="text-sm font-semibold text-gray-900 mb-1">More advice for you</h2>
+                <ul className="space-y-1 text-sm text-gray-700 list-disc pl-5">
                   {rating.recommendations.map((r, i) => (
                     <li key={i}>{plainAdvice(r)}</li>
                   ))}
