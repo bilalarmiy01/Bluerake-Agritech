@@ -41,6 +41,22 @@ const FACTOR_LABELS: { key: keyof SupplierRiskAssessment['factors']; label: stri
   { key: 'landTenure', label: 'Security of your land' },
 ];
 
+// What a farmer can do about each area. Shown only under "Where to focus".
+const FOCUS_TIPS: Record<keyof SupplierRiskAssessment['factors'], string> = {
+  repaymentRecord: 'Pay back what you owe on time. Every supply you repay in full lifts this.',
+  soilFertility: 'Follow the fertilizer advice below, and add compost or manure to build up your soil.',
+  ndviHealth: 'Even, healthy crop cover raises this. Plant on time, weed early and keep pests down.',
+  climateRisk: 'This depends on your area. Drought-tolerant seed, mulching and planting on time all help.',
+  pestHistory: 'Check your field every week and treat pests early. Ask your field officer what to watch for.',
+  demoPlotComparison: 'Follow the model-farm practices for seed, spacing and fertilizer timing to bring your yield closer.',
+  farmerPerformance: "Follow your field officer's advice and keep to the planting and fertilizer dates.",
+  marketAccess: 'A usable road and a regular buyer help. Selling through a farmer group can open up markets.',
+  infrastructure: 'Water for your crops and a safe place to store your harvest both help.',
+  landTenure: 'A written agreement or proof of ownership makes your land position stronger.',
+};
+
+const STRONG_FROM = 0.7;
+
 // Staff-facing prefixes in the rating notes are rewritten as plain advice.
 const plainAdvice = (text: string): string =>
   text
@@ -101,9 +117,15 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
 
   const open = (offers ?? []).filter((o) => o.state !== 'declined' && o.state !== 'cancelled');
   const closed = (offers ?? []).filter((o) => o.state === 'declined' || o.state === 'cancelled');
-  const factors = rating
-    ? FACTOR_LABELS.filter((f) => rating.factors[f.key] !== undefined && (f.key !== 'repaymentRecord' || rating.factors.repaymentRecord !== undefined))
+  const scored = rating
+    ? FACTOR_LABELS.filter((f) => rating.factors[f.key] !== undefined).map((f) => ({
+        ...f,
+        value: Math.max(0, Math.min(1, rating.factors[f.key] ?? 0)),
+      }))
     : [];
+  // Strongest first, then the weakest first: the first focus area is the best place to start.
+  const strengths = scored.filter((f) => f.value >= STRONG_FROM).sort((a, b) => b.value - a.value);
+  const focusAreas = scored.filter((f) => f.value < STRONG_FROM).sort((a, b) => a.value - b.value);
 
   return (
     <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
@@ -154,41 +176,84 @@ const FarmerDashboard: React.FC<Props> = ({ profile }) => {
             </p>
           )}
 
-          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-8">
-            <div>
-              <h2 className="font-semibold text-gray-900 mb-3">What affects your rating</h2>
-              <ul className="space-y-3">
-                {factors.map((f) => {
-                  const v = Math.max(0, Math.min(1, rating.factors[f.key] ?? 0));
-                  return (
+          <div className="mt-6 space-y-6">
+            <div className="rounded-xl bg-white/70 p-5">
+              <h2 className="font-semibold text-gray-900 flex items-center gap-2">
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-green-500" aria-hidden /> Your strengths
+              </h2>
+              <p className="text-xs text-gray-500 mb-3">What is helping your rating most, strongest first.</p>
+              {strengths.length === 0 ? (
+                <p className="text-sm text-gray-600">No area is strong yet. Start with the focus areas below.</p>
+              ) : (
+                <ol className="space-y-3">
+                  {strengths.map((f, i) => (
                     <li key={f.key}>
-                      <div className="flex justify-between text-sm text-gray-700">
-                        <span>{f.label}</span>
-                        <span className="text-gray-500">{v >= 0.7 ? 'Strong' : v >= 0.45 ? 'Fair' : 'Needs work'}</span>
+                      <div className="flex justify-between text-sm text-gray-800">
+                        <span><span className="text-gray-400 mr-2">{i + 1}.</span>{f.label}</span>
+                        <span className="text-green-700 font-medium">Strong</span>
                       </div>
-                      <div className="mt-1 h-2 rounded-full bg-white/70 overflow-hidden" aria-hidden>
-                        <div
-                          className={`h-full rounded-full ${v >= 0.7 ? 'bg-green-500' : v >= 0.45 ? 'bg-amber-500' : 'bg-red-500'}`}
-                          style={{ width: `${Math.round(v * 100)}%` }}
-                        />
+                      <div className="mt-1 h-2 rounded-full bg-gray-100 overflow-hidden" aria-hidden>
+                        <div className="h-full rounded-full bg-green-500" style={{ width: `${Math.round(f.value * 100)}%` }} />
                       </div>
                     </li>
-                  );
-                })}
-              </ul>
+                  ))}
+                </ol>
+              )}
             </div>
-            <div>
-              <h2 className="font-semibold text-gray-900 mb-3">How to improve it</h2>
-              {rating.recommendations.length > 0 ? (
+
+            <div className="rounded-xl bg-white/70 p-5">
+              <h2 className="font-semibold text-gray-900 flex items-center gap-2">
+                <span className="inline-block h-2.5 w-2.5 rounded-full bg-amber-500" aria-hidden /> Where to focus
+              </h2>
+              <p className="text-xs text-gray-500 mb-3">
+                Improving these will raise your rating. Start at the top, the weakest area.
+              </p>
+              {focusAreas.length === 0 ? (
+                <p className="text-sm text-gray-600">Every area is strong. Keep farming well and repay on time.</p>
+              ) : (
+                <ol className="space-y-4">
+                  {focusAreas.map((f, i) => {
+                    const weak = f.value < 0.45;
+                    return (
+                      <li key={f.key}>
+                        <div className="flex justify-between items-center text-sm text-gray-800">
+                          <span>
+                            <span className="text-gray-400 mr-2">{i + 1}.</span>
+                            {f.label}
+                            {i === 0 && (
+                              <span className="ml-2 px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-semibold">
+                                Start here
+                              </span>
+                            )}
+                          </span>
+                          <span className={weak ? 'text-red-700 font-medium' : 'text-amber-700 font-medium'}>
+                            {weak ? 'Needs work' : 'Fair'}
+                          </span>
+                        </div>
+                        <div className="mt-1 h-2 rounded-full bg-gray-100 overflow-hidden" aria-hidden>
+                          <div
+                            className={`h-full rounded-full ${weak ? 'bg-red-500' : 'bg-amber-500'}`}
+                            style={{ width: `${Math.round(f.value * 100)}%` }}
+                          />
+                        </div>
+                        <p className="mt-1.5 text-sm text-gray-600">{FOCUS_TIPS[f.key]}</p>
+                      </li>
+                    );
+                  })}
+                </ol>
+              )}
+            </div>
+
+            {rating.recommendations.length > 0 && (
+              <div className="rounded-xl bg-white/70 p-5">
+                <h2 className="font-semibold text-gray-900 mb-2">More advice for you</h2>
                 <ul className="space-y-2 text-sm text-gray-800 list-disc pl-5">
                   {rating.recommendations.map((r, i) => (
                     <li key={i}>{plainAdvice(r)}</li>
                   ))}
                 </ul>
-              ) : (
-                <p className="text-sm text-gray-600">Keep farming well and repay on time.</p>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         </section>
       ) : (
