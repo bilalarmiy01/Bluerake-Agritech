@@ -29,7 +29,7 @@ const Header = () => {
 
   const handleSignOut = async () => {
     await auth.signOut();
-    navigate('/', { replace: true });
+    navigate('/login', { replace: true });
   };
 
   // Inside a portal: only what that person needs. No links to anyone else's area.
