@@ -186,7 +186,7 @@ const ContactPage = () => {
                 How does the risk assessment work?
               </h3>
               <p className="text-gray-600">
-                Our risk assessment uses a combination of farm data, weather patterns, soil conditions, and financial history to calculate a comprehensive risk score that helps lenders make informed decisions.
+                Our risk assessment uses a combination of farm data, weather patterns, soil conditions, and repayment history to give each farmer a low, medium or high risk rating that helps input suppliers decide who to supply.
               </p>
             </div>
 
@@ -195,7 +195,7 @@ const ContactPage = () => {
                 Is the platform free for farmers?
               </h3>
               <p className="text-gray-600">
-                Yes, farmers can use our platform free of charge. We generate revenue through partnerships with financial institutions and service providers.
+                Yes, farmers can use our platform free of charge.
               </p>
             </div>
 
@@ -213,7 +213,7 @@ const ContactPage = () => {
                 How secure is my data?
               </h3>
               <p className="text-gray-600">
-                We use bank-level security measures to protect your data, including encryption, secure servers, and strict access controls.
+                We protect your data with encryption and strict access controls. Suppliers only see your farm details after we have approved them, and you can always see who has looked at your profile.
               </p>
             </div>
           </div>

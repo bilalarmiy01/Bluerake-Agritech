@@ -21,7 +21,7 @@ export default function CorporateLandingPage() {
               <span className="inline-block py-1 px-3 rounded-full bg-green-100 text-green-800 text-sm font-bold tracking-widest uppercase mb-6">Our Vision</span>
               <h3 className="text-4xl md:text-5xl lg:text-6xl font-extrabold text-gray-900 mb-8 leading-tight tracking-tight">Securing the Future of Agriculture Through <span className="text-bluerake-emerald">Intelligence</span></h3>
               <p className="text-xl md:text-2xl text-gray-500 leading-relaxed font-light">
-                We believe that agricultural finance should be driven by hard data, not guesswork. BlueRake AgriTech builds the infrastructural software that allows banks to lend safely, governments to plan accurately, and farmers to scale profitably.
+                We believe that farm credit should be driven by hard data, not guesswork. BlueRake AgriTech builds the software that lets input suppliers extend credit safely, governments plan accurately, and farmers grow profitably.
               </p>
             </div>
           </div>
@@ -74,7 +74,7 @@ export default function CorporateLandingPage() {
                 <div className="bg-purple-400/20 w-16 h-16 rounded-2xl flex items-center justify-center mb-8">
                   <Shield className="w-8 h-8 text-purple-400" />
                 </div>
-                <h4 className="text-2xl font-bold mb-4">Bank Security</h4>
+                <h4 className="text-2xl font-bold mb-4">Secure by Design</h4>
                 <p className="text-gray-400 text-base leading-relaxed">Enterprise-grade encryption and secure SSO infrastructure bridging all our subsidiary applications.</p>
               </div>
             </div>
@@ -126,7 +126,7 @@ export default function CorporateLandingPage() {
               </span>
             </div>
             <p className="text-sm max-w-xs">
-              Securing agricultural finance through advanced data intelligence and satellite observation.
+              Helping farmers get the inputs they need through data intelligence and satellite observation.
             </p>
           </div>
           <div>

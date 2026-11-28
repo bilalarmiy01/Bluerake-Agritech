@@ -16,39 +16,30 @@ const HomePage = () => {
         <div className="absolute inset-0 bg-black bg-opacity-50"></div>
         <div className="relative z-10 bg-black bg-opacity-60 p-10 rounded-xl text-center max-w-4xl mx-4">
           <div className="inline-block px-4 py-1.5 rounded-full bg-green-500/20 border border-green-400/30 text-green-300 text-sm font-semibold tracking-wider uppercase mb-6">
-            An Enterprise Solution by BlueRake AgriTech
+            A BlueRake AgriTech platform
           </div>
           <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold mb-6 leading-tight">
-            Uses soil science, satellite data, and field demo plots to convert Ghanaian farmers into bank-ready investments.
+            Helping Ghanaian farmers get the seed, fertilizer and tools they need, on trust.
           </h1>
           <p className="text-lg md:text-xl text-gray-300 mb-10 max-w-2xl mx-auto font-light leading-relaxed">
-            Bridging the financing gap by delivering the precise, ground-truthed risk metrics that lenders and agribusinesses demand.
+            We rate every farm using soil science, satellite data and model farms, so input suppliers can see who is likely to repay.
           </p>
           <div className="space-y-4">
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <Link
-                to="/farmer"
+                to="/register?as=farmer"
                 className="inline-block bg-green-600 hover:bg-green-700 text-white px-8 py-4 rounded-full text-lg font-semibold transition-all transform hover:scale-105 shadow-lg shadow-green-600/30"
               >
-                Access Farmer Portal
+                I am a farmer
               </Link>
               <Link
-                to="/bank"
+                to="/register?as=supplier"
                 className="inline-block bg-blue-600 hover:bg-blue-700 text-white px-8 py-4 rounded-full text-lg font-semibold transition-all transform hover:scale-105 shadow-lg shadow-blue-600/30"
               >
-                Access Bank Portal
+                I supply farm inputs
               </Link>
             </div>
             
-            {/* Hidden System Admin Portal for Devs/Admins only - reveals on hover */}
-            <div className="pt-8 opacity-0 hover:opacity-100 transition-opacity duration-500 flex justify-center">
-              <Link
-                to="/system"
-                className="text-xs text-gray-500 hover:text-gray-300 tracking-widest uppercase"
-              >
-                [Admin Portal]
-              </Link>
-            </div>
           </div>
         </div>
       </div>
@@ -56,10 +47,10 @@ const HomePage = () => {
       {/* About Us Section */}
       <section className="py-16 bg-white">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold text-center text-gray-800 mb-12">Digital Bridge Between Soil, Crops, and Finance</h2>
+          <h2 className="text-3xl font-bold text-center text-gray-800 mb-12">A Fair Rating for Every Farmer</h2>
           <div className="max-w-3xl mx-auto text-center">
             <p className="text-lg text-gray-600 mb-6">
-              BlueRakeAgriTech Ghana transforms traditional farming into data-driven agriculture by combining FarmSense soil intelligence, satellite monitoring, and demo plot benchmarks to create bank-grade credit assessments.
+              BlueRake AgriTech Ghana combines soil tests, satellite monitoring and model-farm benchmarks to give every farmer a clear low, medium or high risk rating that input suppliers can trust.
             </p>
             <p className="text-lg text-gray-600">
               Powered by FarmSense soil devices and Demo Plot Intelligence, we provide comprehensive digital extension services that guide farmers from land preparation to profitable harvest.
@@ -91,8 +82,8 @@ const HomePage = () => {
               <div className="w-16 h-16 bg-purple-100 rounded-full flex items-center justify-center mx-auto mb-4">
                 <span className="text-purple-600 font-bold text-xl">💰</span>
               </div>
-              <h3 className="text-xl font-semibold mb-2">Credit Intelligence</h3>
-              <p className="text-gray-600">Bank-grade risk assessment with profit-based loan sizing</p>
+              <h3 className="text-xl font-semibold mb-2">Farmer Ratings</h3>
+              <p className="text-gray-600">A clear low, medium or high rating, with the reasons behind it</p>
             </div>
           </div>
         </div>
@@ -137,22 +128,12 @@ const HomePage = () => {
         </div>
       </section>
 
-      {/* Banking Partners Section */}
+      {/* Input supplier partners */}
       <section className="py-16 bg-white">
         <div className="container mx-auto px-4">
-          <h2 className="text-3xl font-bold text-center text-gray-800 mb-12">Financial Institution Partners</h2>
+          <h2 className="text-3xl font-bold text-center text-gray-800 mb-12">Input Supplier Partners</h2>
           <div className="grid grid-cols-1 md:grid-cols-4 gap-8 max-w-5xl mx-auto opacity-50">
-            {/* 
-              TODO: Replace with actual partners later
-              {['GCB Bank', 'Agricultural Development Bank', 'Ecobank Ghana', 'Fidelity Bank'].map((bank) => (
-                <div key={bank} className="bg-gray-50 rounded-lg p-6 text-center">
-                  <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                    <Landmark className="w-8 h-8 text-blue-600" />
-                  </div>
-                  <h3 className="text-lg font-semibold">{bank}</h3>
-                </div>
-              ))}
-            */}
+            
             {[1, 2, 3, 4].map((placeholder) => (
               <div key={placeholder} className="bg-gray-50 border-2 border-dashed border-gray-200 rounded-lg p-6 text-center flex flex-col items-center justify-center h-40">
                 <p className="text-gray-400 font-medium">Partner TBA</p>
@@ -161,7 +142,7 @@ const HomePage = () => {
           </div>
           <div className="text-center mt-8">
             <p className="text-gray-600">
-              Providing bank-grade credit reports with soil intelligence and performance analytics
+              Giving suppliers clear farm reports with soil, satellite and repayment information
             </p>
           </div>
         </div>
@@ -212,7 +193,7 @@ const HomePage = () => {
                 </div>
               </div>
               <p className="text-gray-600">
-                "The FarmSense soil test showed my pH was too low for cocoa. After following their fertilizer plan, my yield increased by 40% and I got approved for a larger loan."
+                "The FarmSense soil test showed my pH was too low for cocoa. After following their fertilizer plan, my yield increased by 40% and suppliers were willing to offer me more inputs on credit."
               </p>
             </div>
             <div className="bg-white rounded-lg shadow-md p-6">
@@ -242,7 +223,7 @@ const HomePage = () => {
             </div>
             <h2 className="text-3xl font-bold mb-6">Project BlueRake Agritech Ghana</h2>
             <p className="text-lg mb-8 text-green-100">
-              A comprehensive agricultural technology initiative transforming Ghana's agricultural sector through soil science, digital extension, and financial inclusion.
+              A comprehensive agricultural technology initiative transforming Ghana's agricultural sector through soil science, digital extension and fair access to farm inputs.
             </p>
             <Link
               to="/about"

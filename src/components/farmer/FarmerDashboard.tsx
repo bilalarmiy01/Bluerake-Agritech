@@ -1,0 +1,340 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { Check, Clock, Copy, Eye, Package, X } from 'lucide-react';
+import toast from 'react-hot-toast';
+import type { FarmerIntelligenceProfile } from '../../services/centralIntelligence';
+import {
+  listMyOffers,
+  listMyViewers,
+  respondToOffer,
+  type FarmerSupplyOffer,
+  type ProfileViewer,
+} from '../../services/supplierService';
+import type { RiskBand, SupplierRiskAssessment } from '../../types';
+import { dateText, firstName, ghs } from '../../lib/format';
+import { BAND_STYLES } from '../shared/RiskBandBadge';
+
+const BAND_MEANING: Record<RiskBand, { headline: string; detail: string }> = {
+  Low: {
+    headline: 'Suppliers see you as a farmer who is likely to repay.',
+    detail: 'You are in a strong position to receive offers of inputs on credit.',
+  },
+  Medium: {
+    headline: 'Suppliers may offer you inputs, with some care.',
+    detail: 'Improving the points below can move you to low risk.',
+  },
+  High: {
+    headline: 'Suppliers will be careful about supplying you on credit.',
+    detail: 'The points below show what to work on. Repaying on time is the quickest way to improve.',
+  },
+};
+
+const FACTOR_LABELS: { key: keyof SupplierRiskAssessment['factors']; label: string }[] = [
+  { key: 'repaymentRecord', label: 'Repaying suppliers' },
+  { key: 'soilFertility', label: 'Soil quality' },
+  { key: 'ndviHealth', label: 'Crop health seen from satellite' },
+  { key: 'climateRisk', label: 'Weather risk in your area' },
+  { key: 'pestHistory', label: 'Controlling pests and disease' },
+  { key: 'demoPlotComparison', label: 'Your yield compared with model farms' },
+  { key: 'farmerPerformance', label: 'Following farming advice' },
+  { key: 'marketAccess', label: 'Getting your crop to market' },
+  { key: 'infrastructure', label: 'Water and storage on your farm' },
+  { key: 'landTenure', label: 'Security of your land' },
+];
+
+// Staff-facing prefixes in the rating notes are rewritten as plain advice.
+const plainAdvice = (text: string): string =>
+  text
+    .replace(/^Soil Science Directive:\s*/i, 'Soil advice: ')
+    .replace(/^Extension Field Note:\s*/i, 'From your field officer: ')
+    .replace(/^Repayment record:\s*/i, 'Your repayments: ');
+
+const REPAYMENT_TEXT: Record<string, string> = {
+  pending: 'Repayment due',
+  partial: 'Part paid',
+  complete: 'Fully repaid',
+  defaulted: 'Overdue',
+};
+
+interface Props {
+  profile: FarmerIntelligenceProfile;
+}
+
+const FarmerDashboard: React.FC<Props> = ({ profile }) => {
+  const { farmer, riskAssessment: rating } = profile;
+  const [offers, setOffers] = useState<FarmerSupplyOffer[] | null>(null);
+  const [viewers, setViewers] = useState<ProfileViewer[] | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const [o, v] = await Promise.all([listMyOffers(), listMyViewers()]);
+      setOffers(o);
+      setViewers(v);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'We could not load your offers.');
+      setOffers((prev) => prev ?? []);
+      setViewers((prev) => prev ?? []);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const answer = async (offer: FarmerSupplyOffer, accept: boolean) => {
+    setBusyId(offer.supplyId);
+    try {
+      await respondToOffer(offer.supplyId, accept);
+      toast.success(accept ? `You accepted the offer from ${offer.supplierName}.` : 'Offer declined.');
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'We could not record your answer.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const copyId = () => {
+    void navigator.clipboard.writeText(farmer.id);
+    toast.success('Your BlueRake ID is copied.');
+  };
+
+  const open = (offers ?? []).filter((o) => o.state !== 'declined' && o.state !== 'cancelled');
+  const closed = (offers ?? []).filter((o) => o.state === 'declined' || o.state === 'cancelled');
+  const factors = rating
+    ? FACTOR_LABELS.filter((f) => rating.factors[f.key] !== undefined && (f.key !== 'repaymentRecord' || rating.factors.repaymentRecord !== undefined))
+    : [];
+
+  return (
+    <div className="max-w-4xl mx-auto px-4 py-8 space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-bold text-gray-900">Hello, {firstName(farmer.fullName)}</h1>
+          <p className="text-gray-600">
+            {farmer.extendedData?.primaryCrop} farm
+            {farmer.location.district ? ` in ${farmer.location.district}, ` : ' in '}
+            {farmer.location.region} · {farmer.farmSize} ha
+          </p>
+        </div>
+        <button
+          onClick={copyId}
+          className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-gray-300 bg-white text-sm text-gray-700 hover:border-green-500"
+          title="Quote this ID if you contact BlueRake"
+        >
+          Your BlueRake ID: <strong className="font-mono">{farmer.id}</strong>
+          <Copy className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      {/* Rating */}
+      {rating ? (
+        <section className={`rounded-2xl border p-6 ${BAND_STYLES[rating.riskLevel].panel}`} aria-label="Your rating">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm text-gray-600">Your rating</p>
+              <p className="mt-1 flex items-center gap-3">
+                <span className="text-3xl font-bold text-gray-900">{rating.riskLevel} risk</span>
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-3xl font-bold text-gray-900">
+                {Math.round(rating.score)}
+                <span className="text-lg font-normal text-gray-500"> / 100</span>
+              </p>
+              <p className="text-xs text-gray-500">Updated {dateText(rating.created_at)}</p>
+            </div>
+          </div>
+          <p className="mt-3 font-medium text-gray-900">{BAND_MEANING[rating.riskLevel].headline}</p>
+          <p className="text-sm text-gray-700">{BAND_MEANING[rating.riskLevel].detail}</p>
+          {rating.recommendedCreditLimit > 0 && (
+            <p className="mt-4 text-sm text-gray-700">
+              Suppliers are likely to consider inputs worth up to{' '}
+              <strong>{ghs(rating.recommendedCreditLimit)}</strong>, repaid within{' '}
+              <strong>{rating.recommendedRepaymentPeriod} months</strong>.
+            </p>
+          )}
+
+          <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+            <div>
+              <h2 className="font-semibold text-gray-900 mb-3">What affects your rating</h2>
+              <ul className="space-y-3">
+                {factors.map((f) => {
+                  const v = Math.max(0, Math.min(1, rating.factors[f.key] ?? 0));
+                  return (
+                    <li key={f.key}>
+                      <div className="flex justify-between text-sm text-gray-700">
+                        <span>{f.label}</span>
+                        <span className="text-gray-500">{v >= 0.7 ? 'Strong' : v >= 0.45 ? 'Fair' : 'Needs work'}</span>
+                      </div>
+                      <div className="mt-1 h-2 rounded-full bg-white/70 overflow-hidden" aria-hidden>
+                        <div
+                          className={`h-full rounded-full ${v >= 0.7 ? 'bg-green-500' : v >= 0.45 ? 'bg-amber-500' : 'bg-red-500'}`}
+                          style={{ width: `${Math.round(v * 100)}%` }}
+                        />
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+            <div>
+              <h2 className="font-semibold text-gray-900 mb-3">How to improve it</h2>
+              {rating.recommendations.length > 0 ? (
+                <ul className="space-y-2 text-sm text-gray-800 list-disc pl-5">
+                  {rating.recommendations.map((r, i) => (
+                    <li key={i}>{plainAdvice(r)}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-sm text-gray-600">Keep farming well and repay on time.</p>
+              )}
+            </div>
+          </div>
+        </section>
+      ) : (
+        <section className="rounded-2xl border border-blue-200 bg-blue-50 p-6" aria-label="Your rating">
+          <h2 className="text-xl font-semibold text-gray-900">We are checking your farm</h2>
+          <p className="mt-2 text-gray-700">
+            A BlueRake field officer will look at your farm, soil and crop health. When that is done, your rating
+            appears here and suppliers can start to offer you inputs. You do not need to do anything now.
+          </p>
+        </section>
+      )}
+
+      {/* Offers */}
+      <section aria-label="Offers from suppliers">
+        <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+          <Package className="h-5 w-5 text-green-600" /> Offers from suppliers
+        </h2>
+        {offers === null ? (
+          <p className="mt-3 text-gray-500">Loading…</p>
+        ) : open.length === 0 ? (
+          <p className="mt-3 text-gray-600 bg-white border border-dashed border-gray-300 rounded-xl p-5">
+            {rating
+              ? 'No offers yet. Suppliers can now see your rating, and offers will appear here.'
+              : 'Offers will appear here once your farm has been rated.'}
+          </p>
+        ) : (
+          <ul className="mt-3 space-y-4">
+            {open.map((o) => {
+              const paidPct = o.totalDueGhs > 0 ? Math.min(100, Math.round((o.totalPaidGhs / o.totalDueGhs) * 100)) : 0;
+              return (
+                <li key={o.supplyId} className="bg-white border border-gray-200 rounded-xl p-5">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-gray-900">{o.supplierName}</p>
+                      <p className="text-xs text-gray-500">
+                        {o.state === 'offered' && `Offered on ${dateText(o.offeredOn)}`}
+                        {o.state === 'accepted' && 'You accepted this offer. Waiting for delivery.'}
+                        {o.state === 'delivered' && `Delivered on ${dateText(o.deliveredOn)}`}
+                      </p>
+                    </div>
+                    <p className="text-lg font-bold text-gray-900">{ghs(o.totalDueGhs)}</p>
+                  </div>
+
+                  <table className="mt-3 w-full text-sm">
+                    <tbody>
+                      {o.items.map((it) => (
+                        <tr key={it.product} className="border-t border-gray-100">
+                          <td className="py-1.5 text-gray-800">{it.product}</td>
+                          <td className="py-1.5 text-gray-600">{it.quantity} × {it.unit}</td>
+                          <td className="py-1.5 text-right text-gray-800">{ghs(it.quantity * it.unitPriceGhs)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {o.note && <p className="mt-2 text-sm text-gray-600">“{o.note}”</p>}
+
+                  {o.state === 'offered' && (
+                    <div className="mt-4 flex flex-wrap items-center gap-3">
+                      {o.dueOn && <p className="text-sm text-gray-600 mr-auto">Pay back by {dateText(o.dueOn)}</p>}
+                      <button
+                        disabled={busyId === o.supplyId}
+                        onClick={() => answer(o, true)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white font-medium hover:bg-green-700 disabled:opacity-60"
+                      >
+                        <Check className="h-4 w-4" /> Accept
+                      </button>
+                      <button
+                        disabled={busyId === o.supplyId}
+                        onClick={() => answer(o, false)}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-60"
+                      >
+                        <X className="h-4 w-4" /> Decline
+                      </button>
+                    </div>
+                  )}
+                  {o.state === 'accepted' && o.dueOn && (
+                    <p className="mt-3 text-sm text-gray-600">You agreed to pay back by {dateText(o.dueOn)}.</p>
+                  )}
+                  {o.state === 'delivered' && (
+                    <div className="mt-4">
+                      <div className="flex justify-between text-sm">
+                        <span
+                          className={`font-medium ${
+                            o.repaymentStatus === 'complete' ? 'text-green-700' : o.repaymentStatus === 'defaulted' ? 'text-red-700' : 'text-gray-800'
+                          }`}
+                        >
+                          {o.repaymentStatus ? REPAYMENT_TEXT[o.repaymentStatus] : ''}
+                          {o.repaymentStatus !== 'complete' && o.dueOn ? ` · by ${dateText(o.dueOn)}` : ''}
+                        </span>
+                        <span className="text-gray-600">
+                          {ghs(o.totalPaidGhs)} paid · {ghs(Math.max(0, o.balanceGhs))} left
+                        </span>
+                      </div>
+                      <div className="mt-1 h-2 rounded-full bg-gray-100 overflow-hidden" aria-hidden>
+                        <div className="h-full bg-green-500" style={{ width: `${paidPct}%` }} />
+                      </div>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {closed.length > 0 && (
+          <details className="mt-3 text-sm text-gray-600">
+            <summary className="cursor-pointer">Past offers ({closed.length})</summary>
+            <ul className="mt-2 space-y-1">
+              {closed.map((o) => (
+                <li key={o.supplyId}>
+                  {o.supplierName}: {ghs(o.totalDueGhs)}, {o.state === 'declined' ? 'you declined' : 'withdrawn by the supplier'}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
+      </section>
+
+      {/* Who looked */}
+      <section aria-label="Who has looked at your profile">
+        <h2 className="text-xl font-semibold text-gray-900 flex items-center gap-2">
+          <Eye className="h-5 w-5 text-green-600" /> Who has looked at your profile
+        </h2>
+        {viewers === null ? (
+          <p className="mt-3 text-gray-500">Loading…</p>
+        ) : viewers.length === 0 ? (
+          <p className="mt-3 text-gray-600 bg-white border border-dashed border-gray-300 rounded-xl p-5">
+            No supplier has looked at your profile yet.
+          </p>
+        ) : (
+          <ul className="mt-3 bg-white border border-gray-200 rounded-xl divide-y divide-gray-100">
+            {viewers.map((v) => (
+              <li key={v.id} className="px-4 py-3 flex items-center justify-between text-sm">
+                <span className="text-gray-800">
+                  <strong>{v.supplierName}</strong>{' '}
+                  {v.action === 'report_downloaded' ? 'downloaded your farm report' : 'looked at your profile'}
+                </span>
+                <span className="text-gray-500 inline-flex items-center gap-1">
+                  <Clock className="h-3.5 w-3.5" /> {dateText(v.occurredAt)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
+  );
+};
+
+export default FarmerDashboard;

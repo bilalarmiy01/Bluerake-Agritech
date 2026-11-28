@@ -25,8 +25,9 @@ import {
   normalizeGhfaId,
   type FarmerIntelligenceProfile,
 } from '../services/centralIntelligence';
-import type { AdminAugmentationData, BankGradeRiskAssessment } from '../types';
+import type { AdminAugmentationData, SupplierRiskAssessment } from '../types';
 import FieldBoundaryMap from './FieldBoundaryMap';
+import ReportDialog from './supplier/ReportDialog';
 
 interface RiskAssessmentProps {
   initialFarmerId?: string | null;
@@ -109,6 +110,8 @@ export default function RiskAssessment({
   const [manualRepaymentMonths, setManualRepaymentMonths] = useState<number>(12);
 
   const [saving, setSaving] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [showReport, setShowReport] = useState(false);
   const [activeStepTab, setActiveStepTab] = useState<'augment' | 'output'>('augment');
 
   const loadFarmers = useCallback(async () => {
@@ -155,12 +158,13 @@ export default function RiskAssessment({
       );
       setManualScore(profile.riskAssessment?.score ?? preview.score);
       setManualRiskLevel(profile.riskAssessment?.riskLevel ?? preview.riskLevel);
-      setManualSafeLoan(profile.riskAssessment?.safeLoanAmount ?? preview.safeLoanAmount);
+      setManualSafeLoan(profile.riskAssessment?.recommendedCreditLimit ?? preview.recommendedCreditLimit);
       setManualRepaymentMonths(
         profile.riskAssessment?.recommendedRepaymentPeriod ??
           preview.recommendedRepaymentPeriod
       );
       setActiveStepTab('augment');
+      setConfirmed(false);
     }
   };
 
@@ -185,7 +189,7 @@ export default function RiskAssessment({
   });
 
   // Live preview of combined calculation (Farmer Baseline + Admin Augmentation)
-  const livePreviewAssessment: BankGradeRiskAssessment | null = selectedProfile
+  const livePreviewAssessment: SupplierRiskAssessment | null = selectedProfile
     ? centralIntelligence.calculateCombinedAssessmentPreview(
         selectedProfile.farmer,
         augmentation
@@ -206,20 +210,20 @@ export default function RiskAssessment({
     });
   };
 
-  const handleSaveAndGenerateBankProfile = async (e: React.FormEvent) => {
+  const handleSaveRating = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedProfile) {
-      toast.error('Please select a registered farmer (GHFA-XXX) first.');
+      toast.error('Please choose a farmer first.');
       return;
     }
 
     setSaving(true);
     try {
-      const overrides: Partial<BankGradeRiskAssessment> | undefined = useManualRiskOverride
+      const overrides: Partial<SupplierRiskAssessment> | undefined = useManualRiskOverride
         ? {
             score: manualScore,
             riskLevel: manualRiskLevel,
-            safeLoanAmount: manualSafeLoan,
+            recommendedCreditLimit: manualSafeLoan,
             profitCapacity: Math.round(manualSafeLoan * 1.65),
             recommendedRepaymentPeriod: manualRepaymentMonths,
           }
@@ -236,30 +240,15 @@ export default function RiskAssessment({
       if (onProfileUpdated) onProfileUpdated();
 
       toast.success(
-        `Bank-Ready Profile generated for ${result.profile.farmer.id} (${result.profile.farmer.fullName})!`
+        `Rating issued for ${result.profile.farmer.id} (${result.profile.farmer.fullName}).`
       );
       setActiveStepTab('output');
+      setConfirmed(false);
     } catch (error) {
       console.error('Error saving admin augmentation:', error);
       toast.error(`Failed to generate profile: ${error}`);
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleDownloadDossier = async () => {
-    if (!selectedProfile) return;
-    try {
-      const report = await centralIntelligence.generateCreditReport(selectedProfile.farmer.id);
-      const blob = new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${selectedProfile.farmer.id}_Bank_Ready_Profile_${selectedProfile.farmer.fullName.replace(/\s+/g, '_')}.json`;
-      a.click();
-      toast.success(`Downloaded dossier for ${selectedProfile.farmer.id}`);
-    } catch (err) {
-      toast.error(`Could not download report: ${err}`);
     }
   };
 
@@ -271,11 +260,11 @@ export default function RiskAssessment({
           <AlertCircle className="w-6 h-6 text-amber-600 flex-shrink-0 mt-0.5" />
           <div>
             <h3 className="font-bold text-amber-900 text-sm">
-              Manual-Augmentation Workflow Active (Automated Risk Engine Offline)
+              Rate a farm
             </h3>
             <p className="text-xs text-amber-800 mt-0.5">
-              Retrieve any registered farmer via their sequential{' '}
-              <code className="font-mono font-bold">GHFAxxx</code> ID, review their primary baseline data captured at the Farmer Portal, and manually append secondary Earth Observation, Soil Science, and Demo Plot data below to generate the final bank-ready profile.
+              Choose a registered farmer, enter what the field team found (satellite, soil and extension review) and
+              BlueRake works out the rating that approved suppliers see.
             </p>
           </div>
         </div>
@@ -285,7 +274,7 @@ export default function RiskAssessment({
           className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-white border border-amber-300 text-amber-900 rounded-lg text-xs font-semibold hover:bg-amber-100 self-start sm:self-center flex-shrink-0"
         >
           <RefreshCw className="w-3.5 h-3.5" />
-          Refresh Registry
+          Refresh list
         </button>
       </div>
 
@@ -295,10 +284,10 @@ export default function RiskAssessment({
           <div>
             <h2 className="text-lg font-bold text-gray-900 flex items-center gap-2">
               <Search className="w-5 h-5 text-green-600" />
-              1. Retrieve Registered Farmer by GHFA-XXX ID
+              1. Choose a farmer
             </h2>
             <p className="text-xs text-gray-500">
-              Search the central database by sequential ID (e.g., <code className="font-mono">GHFA001</code> or <code className="font-mono">GHFA-001</code>), farmer name, or region.
+              Search by BlueRake ID (for example GHFA001), name, district or region.
             </p>
           </div>
 
@@ -317,8 +306,8 @@ export default function RiskAssessment({
                 {st === 'all'
                   ? `All (${farmers.length})`
                   : st === 'pending'
-                  ? `Pending Augmentation (${farmers.filter((f) => !f.riskAssessment).length})`
-                  : `Bank-Ready (${farmers.filter((f) => Boolean(f.riskAssessment)).length})`}
+                  ? `Awaiting rating (${farmers.filter((f) => !f.riskAssessment).length})`
+                  : `Rated (${farmers.filter((f) => Boolean(f.riskAssessment)).length})`}
               </button>
             ))}
           </div>
@@ -331,7 +320,7 @@ export default function RiskAssessment({
             type="text"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            placeholder="Search by GHFA ID (e.g., GHFA001, GHFA-002), Farmer Name, District, or Region..."
+            placeholder="Search by ID, name, district or region…"
             className="w-full pl-11 pr-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-green-500 text-sm"
           />
         </div>
@@ -382,7 +371,7 @@ export default function RiskAssessment({
                         : 'bg-amber-100 text-amber-800'
                     }`}
                   >
-                    {isAugmented ? 'Bank-Ready' : 'Pending'}
+                    {isAugmented ? 'Rated' : 'Awaiting rating'}
                   </span>
                 </button>
               );
@@ -403,13 +392,13 @@ export default function RiskAssessment({
                 </span>
                 <div>
                   <h3 className="text-xl font-bold text-gray-900">
-                    Initial Baseline Data Loaded from Farmer Portal:{' '}
+                    Farmer:{' '}
                     {selectedProfile.farmer.fullName}
                   </h3>
                   <p className="text-xs text-gray-500">
                     Registered on{' '}
                     {new Date(selectedProfile.farmer.created_at).toLocaleDateString()} &bull;
-                    Primary Key linking all Soil, Satellite &amp; Banking Intelligence
+                    details as given by the farmer
                   </p>
                 </div>
               </div>
@@ -424,7 +413,7 @@ export default function RiskAssessment({
                       : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                   }`}
                 >
-                  Admin Augmentation Form
+                  Enter field findings
                 </button>
                 <button
                   type="button"
@@ -435,7 +424,7 @@ export default function RiskAssessment({
                       : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
                   }`}
                 >
-                  Final Bank-Ready Output
+                  Rating result
                 </button>
               </div>
             </div>
@@ -586,8 +575,8 @@ export default function RiskAssessment({
                       }
                     >
                       {selectedProfile.riskAssessment
-                        ? 'Augmented & Bank-Ready'
-                        : 'Awaiting Admin Augmentation'}
+                        ? 'Rated'
+                        : 'Awaiting rating'}
                     </strong>
                   </p>
                 </div>
@@ -597,16 +586,16 @@ export default function RiskAssessment({
 
           {/* TAB A: ADMIN MANUAL DATA AUGMENTATION FORM */}
           {activeStepTab === 'augment' && (
-            <form onSubmit={handleSaveAndGenerateBankProfile} className="space-y-6">
+            <form onSubmit={handleSaveRating} className="space-y-6">
               <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm space-y-8">
                 <div className="border-b border-gray-200 pb-4">
                   <h3 className="text-xl font-bold text-gray-900 flex items-center gap-2">
                     <Layers className="w-6 h-6 text-purple-600" />
-                    2. Admin Secondary Data Augmentation Module
+                    2. Field findings
                   </h3>
                   <p className="text-sm text-gray-600 mt-1">
-                    Manually input the secondary scientific observations below to augment{' '}
-                    <strong className="font-mono">{selectedProfile.farmer.id}</strong>&apos;s pre-loaded baseline profile.
+                    Enter what the field team found for{' '}
+                    <strong className="font-mono">{selectedProfile.farmer.id}</strong>.
                   </p>
                 </div>
 
@@ -614,7 +603,7 @@ export default function RiskAssessment({
                 <div className="bg-cyan-50/50 border border-cyan-200/80 rounded-xl p-5 space-y-4">
                   <h4 className="text-base font-bold text-cyan-950 flex items-center gap-2">
                     <Satellite className="w-5 h-5 text-cyan-600" />
-                    A. Earth Observation &amp; Geospatial Metrics (Satellite Imagery)
+                    A. Satellite and field map
                   </h4>
 
                   <FieldBoundaryMap
@@ -1170,10 +1159,10 @@ export default function RiskAssessment({
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-700 pb-4">
                       <div>
                         <span className="text-xs uppercase tracking-widest text-emerald-400 font-bold">
-                          Combined Intelligence Synthesis (Farmer Input + Admin Input)
+                          Calculated from the farmer's answers and your findings
                         </span>
                         <h4 className="text-lg font-bold mt-0.5">
-                          Bank-Ready Credit Profile Preview for {selectedProfile.farmer.id}
+                          Rating preview for {selectedProfile.farmer.id}
                         </h4>
                       </div>
                       <label className="inline-flex items-center gap-2 text-xs bg-slate-800 px-3 py-2 rounded-lg cursor-pointer border border-slate-700">
@@ -1185,7 +1174,7 @@ export default function RiskAssessment({
                             if (e.target.checked && livePreviewAssessment) {
                               setManualScore(livePreviewAssessment.score);
                               setManualRiskLevel(livePreviewAssessment.riskLevel);
-                              setManualSafeLoan(livePreviewAssessment.safeLoanAmount);
+                              setManualSafeLoan(livePreviewAssessment.recommendedCreditLimit);
                               setManualRepaymentMonths(
                                 livePreviewAssessment.recommendedRepaymentPeriod
                               );
@@ -1194,7 +1183,7 @@ export default function RiskAssessment({
                           className="rounded text-emerald-500"
                         />
                         <Sliders className="w-3.5 h-3.5 text-emerald-400" />
-                        Manual Admin Score/Loan Override
+                        Override the calculated rating
                       </label>
                     </div>
 
@@ -1213,9 +1202,9 @@ export default function RiskAssessment({
                           </p>
                         </div>
                         <div className="bg-slate-800/90 p-4 rounded-lg border border-slate-700">
-                          <span className="text-xs text-slate-400">Safe Loan Sizing</span>
+                          <span className="text-xs text-slate-400">Suggested credit limit</span>
                           <p className="text-2xl font-extrabold text-cyan-400 mt-1">
-                            GH₵{livePreviewAssessment.safeLoanAmount.toLocaleString()}
+                            GH₵{livePreviewAssessment.recommendedCreditLimit.toLocaleString()}
                           </p>
                         </div>
                         <div className="bg-slate-800/90 p-4 rounded-lg border border-slate-700">
@@ -1249,14 +1238,14 @@ export default function RiskAssessment({
                             onChange={(e) => setManualRiskLevel(e.target.value as any)}
                             className="w-full p-2.5 rounded-lg bg-slate-800 border border-slate-600 text-white font-bold"
                           >
-                            <option value="Low">Low Risk (Eligible)</option>
-                            <option value="Medium">Medium Risk (Conditional)</option>
-                            <option value="High">High Risk (Not Eligible)</option>
+                            <option value="Low">Low Risk</option>
+                            <option value="Medium">Medium Risk</option>
+                            <option value="High">High Risk</option>
                           </select>
                         </div>
                         <div>
                           <label className="block text-xs text-slate-300 mb-1">
-                            Recommended Loan (GH₵)
+                            Credit limit (GH₵)
                           </label>
                           <input
                             type="number"
@@ -1281,16 +1270,29 @@ export default function RiskAssessment({
                   </div>
                 )}
 
+                <label className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5 h-4 w-4"
+                    checked={confirmed}
+                    onChange={(e) => setConfirmed(e.target.checked)}
+                  />
+                  <span>
+                    I have checked every value above against the lab report, the satellite imagery and the field visit.
+                    Values that were pre-filled are placeholders, not measurements.
+                  </span>
+                </label>
+
                 <div className="flex justify-end pt-2">
                   <button
                     type="submit"
-                    disabled={saving}
+                    disabled={saving || !confirmed}
                     className="px-8 py-4 bg-green-600 hover:bg-green-700 text-white rounded-xl font-bold text-base shadow-lg flex items-center gap-2.5 transition-all disabled:opacity-50"
                   >
                     <Save className="w-5 h-5" />
                     {saving
-                      ? 'Saving & Generating Bank-Ready Profile...'
-                      : `Save Augmentation & Generate Bank-Ready Profile (${selectedProfile.farmer.id})`}
+                      ? 'Saving…'
+                      : `Save findings and issue rating`}
                   </button>
                 </div>
               </div>
@@ -1309,10 +1311,10 @@ export default function RiskAssessment({
                       </div>
                       <div>
                         <span className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                          Final Output &bull; Published to Bank Intelligence Portal
+                          Visible to approved suppliers
                         </span>
                         <h3 className="text-2xl font-bold text-gray-900">
-                          Bank-Ready Profile: {selectedProfile.farmer.id} &mdash;{' '}
+                          Rating for {selectedProfile.farmer.id} &mdash;{' '}
                           {selectedProfile.farmer.fullName}
                         </h3>
                       </div>
@@ -1320,11 +1322,11 @@ export default function RiskAssessment({
 
                     <button
                       type="button"
-                      onClick={handleDownloadDossier}
+                      onClick={() => setShowReport(true)}
                       className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-semibold text-sm flex items-center gap-2 self-start sm:self-center shadow-sm"
                     >
                       <Download className="w-4 h-4" />
-                      Download Bank Dossier (JSON)
+                      Open farm report
                     </button>
                   </div>
 
@@ -1344,10 +1346,10 @@ export default function RiskAssessment({
 
                     <div className="p-5 rounded-xl bg-blue-50 border border-blue-200">
                       <span className="text-xs font-semibold text-blue-800 uppercase">
-                        Recommended Safe Loan
+                        Suggested credit limit
                       </span>
                       <p className="text-3xl font-extrabold text-blue-900 mt-1">
-                        GH₵{selectedProfile.riskAssessment.safeLoanAmount.toLocaleString()}
+                        GH₵{selectedProfile.riskAssessment.recommendedCreditLimit.toLocaleString()}
                       </p>
                       <span className="text-xs text-blue-700 font-medium">
                         Term: {selectedProfile.riskAssessment.recommendedRepaymentPeriod} Months
@@ -1415,7 +1417,7 @@ export default function RiskAssessment({
                     <div className="p-5 rounded-xl bg-gray-50 border border-gray-200">
                       <h4 className="font-bold text-gray-900 mb-3 flex items-center gap-2 text-sm">
                         <Award className="w-4 h-4 text-green-600" />
-                        Bank &amp; Agronomic Directives
+                        Advice for the farmer
                       </h4>
                       <ul className="space-y-2 text-xs text-gray-700">
                         {selectedProfile.riskAssessment.recommendations.map((rec, index) => (
@@ -1432,23 +1434,30 @@ export default function RiskAssessment({
                 <div className="text-center py-12 space-y-3">
                   <Clock className="w-12 h-12 text-amber-500 mx-auto" />
                   <h4 className="text-lg font-bold text-gray-900">
-                    Bank-Ready Profile Not Yet Generated for {selectedProfile.farmer.id}
+                    No rating yet for {selectedProfile.farmer.id}
                   </h4>
                   <p className="text-sm text-gray-600 max-w-md mx-auto">
-                    Switch to the <strong>Admin Augmentation Form</strong> tab to append Earth Observation, Soil Science, and Demo Plot metrics and generate the final bank-ready profile.
+                    Switch to <strong>Enter field findings</strong> to add the satellite, soil and extension review details and issue the rating.
                   </p>
                   <button
                     type="button"
                     onClick={() => setActiveStepTab('augment')}
                     className="px-6 py-2.5 bg-green-600 text-white rounded-lg font-semibold text-sm"
                   >
-                    Open Admin Augmentation Form
+                    Enter field findings
                   </button>
                 </div>
               )}
             </div>
           )}
         </div>
+      )}
+      {showReport && selectedProfile?.farmer.dbId && (
+        <ReportDialog
+          farmerId={selectedProfile.farmer.dbId}
+          farmerName={selectedProfile.farmer.fullName}
+          onClose={() => setShowReport(false)}
+        />
       )}
     </div>
   );

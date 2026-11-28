@@ -19,15 +19,15 @@ export default function ProductGatewayCard() {
           
           <h2 className="text-4xl font-bold text-gray-900 mb-4">BlueRakeAgriTech Ghana</h2>
           <p className="text-gray-600 text-lg mb-8 leading-relaxed">
-            Our flagship platform connecting smallholder farmers to institutional finance through bank-grade risk assessments, utilizing real-time soil intelligence and geospatial verification.
+            Our flagship platform connecting smallholder farmers to input suppliers through clear risk ratings, using soil intelligence and geospatial verification.
           </p>
           
           <div className="space-y-4 mb-8">
             <div className="flex items-start gap-3">
               <ShieldCheck className="w-6 h-6 text-bluerake-emerald flex-shrink-0 mt-1" />
               <div>
-                <h4 className="font-semibold text-gray-900">Bank-Grade Assessments</h4>
-                <p className="text-gray-500 text-sm">Automated credit scoring and loan capacity modeling.</p>
+                <h4 className="font-semibold text-gray-900">Clear Risk Ratings</h4>
+                <p className="text-gray-500 text-sm">Low, medium or high risk, with the reasons behind it.</p>
               </div>
             </div>
             <div className="flex items-start gap-3">
@@ -41,7 +41,7 @@ export default function ProductGatewayCard() {
               <TrendingUp className="w-6 h-6 text-bluerake-emerald flex-shrink-0 mt-1" />
               <div>
                 <h4 className="font-semibold text-gray-900">Live Dashboards</h4>
-                <p className="text-gray-500 text-sm">Centralized intelligence portals for all stakeholders.</p>
+                <p className="text-gray-500 text-sm">A separate portal for farmers, suppliers and the BlueRake team.</p>
               </div>
             </div>
           </div>

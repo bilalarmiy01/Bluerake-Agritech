@@ -5,21 +5,21 @@ const ServicesPage = () => {
   const services = [
     {
       icon: Calculator,
-      title: 'Risk Assessment',
-      description: 'Comprehensive farm risk evaluation using advanced algorithms and local data',
-      features: ['Weather risk analysis', 'Soil health assessment', 'Crop yield prediction', 'Financial risk scoring']
+      title: 'Farm Rating',
+      description: 'A low, medium or high risk rating built from your soil, satellite and farm data',
+      features: ['Soil health assessment', 'Satellite crop monitoring', 'Comparison with model farms', 'Repayment record']
     },
     {
       icon: FileText,
-      title: 'Financial Records Management',
-      description: 'Digital platform for tracking farm income, expenses, and financial health',
-      features: ['Income tracking', 'Expense management', 'Profit analysis', 'Financial reporting']
+      title: 'Farm Reports',
+      description: 'A downloadable report with soil, satellite, yield and repayment information',
+      features: ['Soil test results', 'Satellite crop health', 'Field map', 'Suggested credit limit']
     },
     {
       icon: Wallet,
-      title: 'Loan Application Support',
-      description: 'Streamlined loan application process with partner financial institutions',
-      features: ['Application assistance', 'Document preparation', 'Bank partnerships', 'Loan matching']
+      title: 'Supply and Repayment Tracking',
+      description: 'Suppliers offer inputs, farmers accept, and repayments are recorded in one place',
+      features: ['Offers and acceptance', 'Delivery records', 'Repayment tracking', 'A rating that improves with good repayment']
     },
     {
       icon: BarChart3,
@@ -55,7 +55,7 @@ const ServicesPage = () => {
     {
       icon: Shield,
       title: 'Data Security',
-      description: 'Bank-level security to protect farmer data and financial information'
+      description: 'Everyone sees only what they need. Suppliers are approved before they can see any farmer.'
     }
   ];
 
@@ -66,7 +66,7 @@ const ServicesPage = () => {
         <div className="container mx-auto px-4 text-center">
           <h1 className="text-4xl md:text-5xl font-bold mb-6">Our Services</h1>
           <p className="text-xl md:text-2xl max-w-3xl mx-auto">
-            Comprehensive agricultural finance solutions designed for Ghanaian farmers
+            Farm ratings, supplier matching and repayment tracking for Ghana
           </p>
         </div>
       </section>
@@ -77,7 +77,7 @@ const ServicesPage = () => {
           <div className="text-center mb-12">
             <h2 className="text-3xl font-bold text-gray-800 mb-4">What We Offer</h2>
             <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-              Our platform provides end-to-end support for farmers seeking agricultural financing
+              Everything farmers and input suppliers need to trade on trust
             </p>
           </div>
 
@@ -135,35 +135,12 @@ const ServicesPage = () => {
         </div>
       </section>
 
-      {/* Banking Partners */}
-      <section className="py-16 bg-white">
-        <div className="container mx-auto px-4">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold text-gray-800 mb-4">Our Banking Partners</h2>
-            <p className="text-lg text-gray-600 max-w-2xl mx-auto">
-              We work with leading financial institutions to provide farmers with access to credit
-            </p>
-          </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-8">
-            {['GCB Bank', 'Agricultural Development Bank', 'Ecobank Ghana', 'Fidelity Bank'].map((bank, index) => (
-              <div key={index} className="bg-gray-50 rounded-lg p-6 text-center hover:shadow-md transition-shadow">
-                <div className="w-16 h-16 bg-blue-100 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <span className="text-blue-600 font-bold text-lg">{bank.charAt(0)}</span>
-                </div>
-                <h3 className="text-lg font-semibold text-gray-800">{bank}</h3>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
       {/* CTA Section */}
       <section className="py-16 bg-green-600 text-white">
         <div className="container mx-auto px-4 text-center">
           <h2 className="text-3xl font-bold mb-4">Ready to Get Started?</h2>
           <p className="text-xl mb-8 max-w-2xl mx-auto">
-            Join thousands of farmers who are already using BlueRakeAgriTech Ghana to access better financing
+            Create your free account to see your rating and get offers from input suppliers
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <a

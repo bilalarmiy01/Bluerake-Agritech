@@ -33,7 +33,7 @@ export default function HeroDataVisualization() {
         
         {/* Sub-headline */}
         <p className="mt-4 max-w-3xl mx-auto text-xl md:text-2xl text-gray-300/90 mb-12 font-light leading-relaxed">
-          BlueRake AgriTech leverages satellite Earth Observation, predictive machine learning, and geospatial soil analytics to derisk agricultural financing across Africa.
+          BlueRake AgriTech leverages satellite Earth Observation, predictive machine learning, and geospatial soil analytics to help input suppliers and farmers trade on trust across Africa.
         </p>
 
         {/* CTAs */}

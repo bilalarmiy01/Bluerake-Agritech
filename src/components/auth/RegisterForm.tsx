@@ -1,193 +1,256 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
-import { User, Mail, Lock, Phone } from 'lucide-react';
+import { Building2, Lock, Mail, Phone, Sprout, Store, User } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { homePathFor, useAuth } from '../../auth/AuthContext';
+
+type Choice = 'farmer' | 'supplier';
 
 interface RegisterFormData {
   fullName: string;
+  organisation: string;
   email: string;
   phone: string;
   password: string;
   confirmPassword: string;
 }
 
+const CHOICES: { id: Choice; title: string; blurb: string; icon: React.ReactNode }[] = [
+  {
+    id: 'farmer',
+    title: 'I am a farmer',
+    blurb: 'See your rating and get offers of seed, fertilizer and tools from suppliers.',
+    icon: <Sprout className="h-6 w-6" />,
+  },
+  {
+    id: 'supplier',
+    title: 'I supply farm inputs',
+    blurb: 'Find farmers you can trust to supply on credit.',
+    icon: <Store className="h-6 w-6" />,
+  },
+];
+
 const RegisterForm = () => {
-  const { register, handleSubmit, watch, formState: { errors } } = useForm<RegisterFormData>();
+  const [params] = useSearchParams();
+  const initial: Choice = params.get('as') === 'supplier' ? 'supplier' : 'farmer';
+  const [choice, setChoice] = useState<Choice>(initial);
+  const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
+  const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<RegisterFormData>();
+  const auth = useAuth();
   const navigate = useNavigate();
+
+  if (!auth.loading && auth.session && auth.role) {
+    return <Navigate to={homePathFor(auth.role)} replace />;
+  }
 
   const onSubmit = async (data: RegisterFormData) => {
     try {
-      // TODO: Implement actual registration logic
-      console.log('Registration data:', data);
-      toast.success('Registration successful! Please log in.');
-      navigate('/login');
+      const signedIn = await auth.signUp({
+        email: data.email,
+        password: data.password,
+        role: choice,
+        fullName: data.fullName,
+        phone: data.phone,
+        organisation: choice === 'supplier' ? data.organisation : undefined,
+      });
+      if (signedIn) {
+        navigate(choice === 'farmer' ? '/farmer' : '/supplier', { replace: true });
+      } else {
+        setConfirmEmail(data.email);
+      }
     } catch (error) {
-      toast.error('Registration failed. Please try again.');
+      toast.error(error instanceof Error ? error.message : 'We could not create your account. Please try again.');
     }
   };
 
-  return (
-    <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 flex items-center justify-center px-4">
-      <div className="max-w-md w-full space-y-8 bg-white p-8 rounded-xl shadow-lg">
-        <div className="text-center">
-          <h2 className="text-3xl font-bold text-gray-900">Create Account</h2>
-          <p className="mt-2 text-sm text-gray-600">
-            Join BlueRakeAgriTech Ghana and access smart farming solutions
+  if (confirmEmail) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 flex items-center justify-center px-4">
+        <div className="max-w-md w-full bg-white p-8 rounded-xl shadow-lg text-center">
+          <h2 className="text-2xl font-bold text-gray-900">Check your email</h2>
+          <p className="mt-3 text-gray-600">
+            We sent a confirmation link to <strong>{confirmEmail}</strong>. Open it, then sign in to continue.
           </p>
+          <Link
+            to="/login"
+            className="mt-6 inline-block px-5 py-2 rounded-lg bg-green-600 text-white font-medium hover:bg-green-700"
+          >
+            Go to sign in
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  const field =
+    'appearance-none block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-green-500 focus:border-green-500';
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-green-50 to-emerald-100 flex items-center justify-center px-4 py-10">
+      <div className="max-w-lg w-full space-y-6 bg-white p-8 rounded-xl shadow-lg">
+        <div className="text-center">
+          <h2 className="text-3xl font-bold text-gray-900">Create your account</h2>
+          <p className="mt-2 text-sm text-gray-600">Choose what describes you best.</p>
         </div>
 
-        <form className="mt-8 space-y-6" onSubmit={handleSubmit(onSubmit)}>
-          <div className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Account type">
+          {CHOICES.map((c) => (
+            <button
+              key={c.id}
+              type="button"
+              role="radio"
+              aria-checked={choice === c.id}
+              onClick={() => setChoice(c.id)}
+              className={`text-left p-4 rounded-xl border-2 transition-colors ${
+                choice === c.id ? 'border-green-600 bg-green-50' : 'border-gray-200 hover:border-green-300'
+              }`}
+            >
+              <span className="text-green-700">{c.icon}</span>
+              <span className="block mt-2 font-semibold text-gray-900">{c.title}</span>
+              <span className="block mt-1 text-xs text-gray-600">{c.blurb}</span>
+            </button>
+          ))}
+        </div>
+
+        <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
+          {choice === 'supplier' && (
             <div>
-              <label htmlFor="fullName" className="block text-sm font-medium text-gray-700">
-                Full Name
+              <label htmlFor="organisation" className="block text-sm font-medium text-gray-700">
+                Business name
               </label>
               <div className="mt-1 relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <User className="h-5 w-5 text-gray-400" />
-                </div>
+                <Building2 className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
                 <input
-                  {...register('fullName', {
-                    required: 'Full name is required',
-                    minLength: {
-                      value: 2,
-                      message: 'Name must be at least 2 characters'
-                    }
-                  })}
-                  type="text"
-                  className="appearance-none block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-green-500 focus:border-green-500"
-                  placeholder="John Doe"
+                  id="organisation"
+                  {...register('organisation', { required: 'Enter your business name' })}
+                  className={field}
+                  placeholder="Farmers will see this name"
                 />
               </div>
-              {errors.fullName && (
-                <p className="mt-1 text-sm text-red-600">{errors.fullName.message}</p>
-              )}
+              {errors.organisation && <p className="mt-1 text-sm text-red-600">{errors.organisation.message}</p>}
             </div>
+          )}
 
-            <div>
-              <label htmlFor="email" className="block text-sm font-medium text-gray-700">
-                Email Address
-              </label>
-              <div className="mt-1 relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Mail className="h-5 w-5 text-gray-400" />
-                </div>
-                <input
-                  {...register('email', {
-                    required: 'Email is required',
-                    pattern: {
-                      value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i,
-                      message: 'Invalid email address'
-                    }
-                  })}
-                  type="email"
-                  className="appearance-none block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-green-500 focus:border-green-500"
-                  placeholder="you@example.com"
-                />
-              </div>
-              {errors.email && (
-                <p className="mt-1 text-sm text-red-600">{errors.email.message}</p>
-              )}
+          <div>
+            <label htmlFor="fullName" className="block text-sm font-medium text-gray-700">
+              {choice === 'supplier' ? 'Your name' : 'Full name'}
+            </label>
+            <div className="mt-1 relative">
+              <User className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
+              <input
+                id="fullName"
+                {...register('fullName', { required: 'Enter your name' })}
+                className={field}
+                placeholder="e.g. Kofi Mensah"
+              />
             </div>
+            {errors.fullName && <p className="mt-1 text-sm text-red-600">{errors.fullName.message}</p>}
+          </div>
 
-            <div>
-              <label htmlFor="phone" className="block text-sm font-medium text-gray-700">
-                Phone Number
-              </label>
-              <div className="mt-1 relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Phone className="h-5 w-5 text-gray-400" />
-                </div>
-                <input
-                  {...register('phone', {
-                    required: 'Phone number is required',
-                    pattern: {
-                      value: /^\+?[0-9]{10,}$/,
-                      message: 'Invalid phone number'
-                    }
-                  })}
-                  type="tel"
-                  className="appearance-none block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-green-500 focus:border-green-500"
-                  placeholder="+233 XX XXX XXXX"
-                />
-              </div>
-              {errors.phone && (
-                <p className="mt-1 text-sm text-red-600">{errors.phone.message}</p>
-              )}
+          <div>
+            <label htmlFor="email" className="block text-sm font-medium text-gray-700">
+              Email address
+            </label>
+            <div className="mt-1 relative">
+              <Mail className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
+              <input
+                id="email"
+                type="email"
+                autoComplete="email"
+                {...register('email', {
+                  required: 'Enter your email address',
+                  pattern: { value: /^[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}$/i, message: 'Enter a valid email address' },
+                })}
+                className={field}
+                placeholder="you@example.com"
+              />
             </div>
+            {errors.email && <p className="mt-1 text-sm text-red-600">{errors.email.message}</p>}
+          </div>
 
+          <div>
+            <label htmlFor="phone" className="block text-sm font-medium text-gray-700">
+              Phone number
+            </label>
+            <div className="mt-1 relative">
+              <Phone className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
+              <input
+                id="phone"
+                type="tel"
+                {...register('phone', {
+                  required: 'Enter your phone number',
+                  pattern: { value: /^[+\d][\d\s-]{8,}$/, message: 'Enter a valid phone number' },
+                })}
+                className={field}
+                placeholder="+233 XX XXX XXXX"
+              />
+            </div>
+            {errors.phone && <p className="mt-1 text-sm text-red-600">{errors.phone.message}</p>}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="password" className="block text-sm font-medium text-gray-700">
                 Password
               </label>
               <div className="mt-1 relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="h-5 w-5 text-gray-400" />
-                </div>
+                <Lock className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
                 <input
-                  {...register('password', {
-                    required: 'Password is required',
-                    minLength: {
-                      value: 8,
-                      message: 'Password must be at least 8 characters'
-                    }
-                  })}
+                  id="password"
                   type="password"
-                  className="appearance-none block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-green-500 focus:border-green-500"
-                  placeholder="••••••••"
+                  autoComplete="new-password"
+                  {...register('password', {
+                    required: 'Choose a password',
+                    minLength: { value: 8, message: 'Use at least 8 characters' },
+                  })}
+                  className={field}
                 />
               </div>
-              {errors.password && (
-                <p className="mt-1 text-sm text-red-600">{errors.password.message}</p>
-              )}
+              {errors.password && <p className="mt-1 text-sm text-red-600">{errors.password.message}</p>}
             </div>
-
             <div>
               <label htmlFor="confirmPassword" className="block text-sm font-medium text-gray-700">
-                Confirm Password
+                Repeat password
               </label>
               <div className="mt-1 relative">
-                <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                  <Lock className="h-5 w-5 text-gray-400" />
-                </div>
+                <Lock className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
                 <input
-                  {...register('confirmPassword', {
-                    required: 'Please confirm your password',
-                    validate: (val: string) => {
-                      if (watch('password') != val) {
-                        return "Passwords do not match";
-                      }
-                    }
-                  })}
+                  id="confirmPassword"
                   type="password"
-                  className="appearance-none block w-full pl-10 pr-3 py-2 border border-gray-300 rounded-md shadow-sm placeholder-gray-400 focus:outline-none focus:ring-green-500 focus:border-green-500"
-                  placeholder="••••••••"
+                  autoComplete="new-password"
+                  {...register('confirmPassword', {
+                    required: 'Repeat your password',
+                    validate: (v) => v === watch('password') || 'The passwords do not match',
+                  })}
+                  className={field}
                 />
               </div>
-              {errors.confirmPassword && (
-                <p className="mt-1 text-sm text-red-600">{errors.confirmPassword.message}</p>
-              )}
+              {errors.confirmPassword && <p className="mt-1 text-sm text-red-600">{errors.confirmPassword.message}</p>}
             </div>
           </div>
 
-          <div>
-            <button
-              type="submit"
-              className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500"
-            >
-              Create Account
-            </button>
-          </div>
-
-          <div className="text-center">
-            <p className="text-sm text-gray-600">
-              Already have an account?{' '}
-              <Link to="/login" className="font-medium text-green-600 hover:text-green-500">
-                Sign in
-              </Link>
+          {choice === 'supplier' && (
+            <p className="text-xs text-gray-600 bg-amber-50 border border-amber-200 rounded-md p-3">
+              We check every supplier before they can see farmers. You can sign in straight away, and we will let you in
+              once your business is approved.
             </p>
-          </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={isSubmitting}
+            className="w-full flex justify-center py-2.5 px-4 rounded-md shadow-sm text-sm font-medium text-white bg-green-600 hover:bg-green-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-green-500 disabled:opacity-60"
+          >
+            {isSubmitting ? 'Creating your account…' : 'Create account'}
+          </button>
+
+          <p className="text-center text-sm text-gray-600">
+            Already have an account?{' '}
+            <Link to="/login" className="font-medium text-green-600 hover:text-green-500">
+              Sign in
+            </Link>
+          </p>
         </form>
       </div>
     </div>

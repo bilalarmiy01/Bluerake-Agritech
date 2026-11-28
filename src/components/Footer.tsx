@@ -14,7 +14,7 @@ const Footer = () => {
               <span className="ml-2 text-xl font-bold">BlueRakeAgriTech Ghana</span>
             </div>
             <p className="text-gray-300 mb-4 max-w-md">
-              A sub-project of Project BlueRake Agritech Ghana, empowering farmers with smart risk assessment tools and financial solutions for sustainable agriculture.
+              A sub-project of Project BlueRake Agritech Ghana, empowering farmers with fair risk ratings and access to farm inputs for sustainable agriculture.
             </p>
             <div className="flex space-x-4">
               <a href="#" className="text-gray-400 hover:text-green-400 transition-colors">

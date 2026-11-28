@@ -9,7 +9,7 @@ const AboutPage = () => {
         <div className="container mx-auto px-4 text-center">
           <h1 className="text-4xl md:text-5xl font-bold mb-6">About BlueRakeAgriTech Ghana</h1>
           <p className="text-xl md:text-2xl max-w-3xl mx-auto">
-            Revolutionizing agricultural financing through innovative risk assessment technology
+            Helping farmers and input suppliers trade on trust
           </p>
         </div>
       </section>
@@ -24,7 +24,7 @@ const AboutPage = () => {
                 <h2 className="text-3xl font-bold text-gray-800">Our Mission</h2>
               </div>
               <p className="text-lg text-gray-600 leading-relaxed">
-                To empower Ghanaian farmers with cutting-edge risk assessment tools that enable access to fair and affordable agricultural financing, fostering sustainable farming practices and economic growth in rural communities.
+                To empower Ghanaian farmers with cutting-edge risk assessment tools that give them access to the seed, fertilizer and tools they need, fostering sustainable farming practices and economic growth in rural communities.
               </p>
             </div>
             <div>
@@ -33,7 +33,7 @@ const AboutPage = () => {
                 <h2 className="text-3xl font-bold text-gray-800">Our Vision</h2>
               </div>
               <p className="text-lg text-gray-600 leading-relaxed">
-                To become the leading platform for agricultural risk assessment in West Africa, bridging the gap between farmers and financial institutions while promoting food security and agricultural innovation.
+                To become the leading platform for agricultural risk assessment in West Africa, bridging the gap between farmers and input suppliers while promoting food security and agricultural innovation.
               </p>
             </div>
           </div>

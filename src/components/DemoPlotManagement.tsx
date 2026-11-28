@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
+import { centralIntelligence } from '../services/centralIntelligence';
 import { Plus, Search, Filter, BarChart3, MapPin, Calendar, TrendingUp, Leaf } from 'lucide-react';
 import type { DemoPlot } from '../types';
 import AddDemoPlotForm from './AddDemoPlotForm';
@@ -9,69 +11,19 @@ const DemoPlotManagement = () => {
   const [filterZone, setFilterZone] = useState<string>('all');
   const [showAddForm, setShowAddForm] = useState(false);
 
-  // Mock demo plot data
-  const [demoPlots] = useState<DemoPlot[]>([
-    {
-      id: 'demo_1',
-      agroEcologicalZone: 'Forest Zone',
-      cropType: 'Maize',
-      variety: 'Obatanpa',
-      season: 'Main',
-      year: 2024,
-      soilTestResults: {
-        pH: 6.8,
-        nitrogen: 0.18,
-        phosphorus: 28,
-        potassium: 165,
-        soilFertilityScore: 85
-      },
-      fertilizerUsed: [
-        { type: 'NPK 15-15-15', quantity: 200, cost: 450 },
-        { type: 'Urea', quantity: 100, cost: 180 }
-      ],
-      yieldAchieved: 4.2,
-      weatherConditions: {
-        rainfall: 1350,
-        temperature: 26,
-        humidity: 75
-      },
-      productionCost: 2800,
-      marketPrice: 3200,
-      profit: 10640,
-      extensionOfficer: 'John Mensah',
-      created_at: '2024-01-15T00:00:00Z'
-    },
-    {
-      id: 'demo_2',
-      agroEcologicalZone: 'Coastal Savanna',
-      cropType: 'Rice',
-      variety: 'Jasmine 85',
-      season: 'Main',
-      year: 2024,
-      soilTestResults: {
-        pH: 6.2,
-        nitrogen: 0.15,
-        phosphorus: 22,
-        potassium: 140,
-        soilFertilityScore: 72
-      },
-      fertilizerUsed: [
-        { type: 'NPK 15-15-15', quantity: 150, cost: 340 },
-        { type: 'Urea', quantity: 80, cost: 145 }
-      ],
-      yieldAchieved: 3.8,
-      weatherConditions: {
-        rainfall: 1100,
-        temperature: 28,
-        humidity: 68
-      },
-      productionCost: 3200,
-      marketPrice: 3800,
-      profit: 11240,
-      extensionOfficer: 'Grace Addo',
-      created_at: '2024-02-01T00:00:00Z'
+  const [demoPlots, setDemoPlots] = useState<DemoPlot[]>([]);
+
+  const loadPlots = useCallback(async () => {
+    try {
+      setDemoPlots(await centralIntelligence.getDemoPlots());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'We could not load the model farms.');
     }
-  ]);
+  }, []);
+
+  useEffect(() => {
+    void loadPlots();
+  }, [loadPlots]);
 
   const agroEcologicalZones = ['Forest Zone', 'Coastal Savanna', 'Guinea Savanna', 'Sudan Savanna'];
   
@@ -165,7 +117,7 @@ const DemoPlotManagement = () => {
                 <div>
                   <p className="text-sm text-gray-600">Avg Yield</p>
                   <p className="text-2xl font-semibold">
-                    {(demoPlots.reduce((sum, plot) => sum + plot.yieldAchieved, 0) / demoPlots.length).toFixed(1)} MT/ha
+                    {demoPlots.length ? (demoPlots.reduce((sum, plot) => sum + plot.yieldAchieved, 0) / demoPlots.length).toFixed(1) : '–'} MT/ha
                   </p>
                 </div>
               </div>
@@ -298,9 +250,9 @@ const DemoPlotManagement = () => {
       {showAddForm && (
         <AddDemoPlotForm
           onClose={() => setShowAddForm(false)}
-          onDemoPlotAdded={(demoPlot) => {
-            // Refresh the demo plots list
+          onDemoPlotAdded={() => {
             setShowAddForm(false);
+            void loadPlots();
           }}
         />
       )}

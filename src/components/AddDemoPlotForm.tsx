@@ -46,7 +46,7 @@ const AddDemoPlotForm: React.FC<AddDemoPlotFormProps> = ({ onClose, onDemoPlotAd
   const cropTypes = ['Maize', 'Rice', 'Cassava', 'Yam', 'Cocoa', 'Plantain', 'Groundnuts', 'Oil Palm'];
   const seasons = ['Main', 'Minor'];
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
     if (!formData.agroEcologicalZone || !formData.cropType || !formData.variety) {
@@ -66,8 +66,7 @@ const AddDemoPlotForm: React.FC<AddDemoPlotFormProps> = ({ onClose, onDemoPlotAd
         profit: calculatedProfit
       };
 
-      // Add demo plot to central intelligence system
-      centralIntelligence.addDemoPlot(completeDemoPlot);
+      await centralIntelligence.addDemoPlot(completeDemoPlot);
       
       toast.success(`Demo plot for ${formData.cropType} - ${formData.variety} added successfully!`);
       onDemoPlotAdded(completeDemoPlot);

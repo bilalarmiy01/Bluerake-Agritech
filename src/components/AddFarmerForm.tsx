@@ -90,13 +90,13 @@ const AddFarmerForm: React.FC<AddFarmerFormProps> = ({ onClose, onFarmerAdded })
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!formData.fullName || !formData.farmSize || !formData.location?.region) {
-      toast.error('Please fill in all required fields (Name, Farm Size, Region)');
+    if (!formData.fullName || !formData.farmSize || !formData.location?.region || !formData.location?.district) {
+      toast.error('Please fill in the name, farm size, region and district.');
       return;
     }
 
     try {
-      // Create complete farmer record and generate sequential GHFAxxx ID
+      // The database assigns the BlueRake ID
       const createdFarmer = await centralIntelligence.registerFarmer({
         ...formData,
         id: undefined,
@@ -120,8 +120,8 @@ const AddFarmerForm: React.FC<AddFarmerFormProps> = ({ onClose, onFarmerAdded })
   };
 
   const regions = [
-    'Greater Accra', 'Ashanti', 'Western', 'Central', 'Eastern', 
-    'Northern', 'Volta', 'Brong-Ahafo', 'Upper East', 'Upper West'
+    'Ahafo', 'Ashanti', 'Bono', 'Bono East', 'Central', 'Eastern', 'Greater Accra', 'North East',
+    'Northern', 'Oti', 'Savannah', 'Upper East', 'Upper West', 'Volta', 'Western', 'Western North'
   ];
 
   return (
@@ -131,7 +131,7 @@ const AddFarmerForm: React.FC<AddFarmerFormProps> = ({ onClose, onFarmerAdded })
           <div className="flex items-center justify-between">
             <div>
               <h2 className="text-2xl font-bold text-gray-900">Add New Farmer</h2>
-              <p className="text-gray-600">Master Data Entry - Creates complete farmer profile for Risk Assessment Engine</p>
+              <p className="text-gray-600">Register a farmer on their behalf. They can sign in later to see their own rating.</p>
             </div>
             <button
               onClick={onClose}
