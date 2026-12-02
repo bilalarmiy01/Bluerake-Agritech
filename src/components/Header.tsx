@@ -7,9 +7,10 @@ export const PORTAL_LABEL: Record<UserRole, string> = {
   farmer: 'My Farm',
   supplier: 'Supplier Portal',
   admin: 'Team Console',
+  extension_officer: 'Field Console',
 };
 
-const PORTAL_PREFIXES = ['/farmer', '/supplier', '/admin'];
+const PORTAL_PREFIXES = ['/farmer', '/supplier', '/admin', '/officer'];
 
 const navigationItems = [
   { path: '/', label: 'Home' },

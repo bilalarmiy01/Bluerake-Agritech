@@ -18,7 +18,7 @@ const t1 = (n: number | null): string => (n === null ? '–' : n.toFixed(1));
  * compared with when the team reviews it, so the team needs to see what exists and where
  * there is none.
  */
-const DemoPlotManagement = () => {
+const DemoPlotManagement = ({ readOnly = false }: { readOnly?: boolean }) => {
   const [plots, setPlots] = useState<DemoPlot[] | null>(null);
   const [search, setSearch] = useState('');
   const [zone, setZone] = useState('all');
@@ -76,12 +76,14 @@ const DemoPlotManagement = () => {
             the same crop as its benchmark.
           </p>
         </div>
-        <button
-          onClick={() => setShowAdd(true)}
-          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
-        >
-          <Plus className="h-4 w-4" /> Add a model farm
-        </button>
+        {!readOnly && (
+          <button
+            onClick={() => setShowAdd(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
+          >
+            <Plus className="h-4 w-4" /> Add a model farm
+          </button>
+        )}
       </div>
 
       {plots === null ? (
@@ -90,15 +92,18 @@ const DemoPlotManagement = () => {
         <div className="rounded-xl border border-dashed border-gray-300 p-10 text-center">
           <p className="font-medium text-gray-900">No model farms yet</p>
           <p className="mt-1 text-sm text-gray-600 max-w-md mx-auto">
-            Add the first one to give farm reviews a yield to compare against. Record its zone, crop, variety and what it
-            yielded.
+            {readOnly
+              ? 'None have been added yet. Once they are, you can compare a farm with one here.'
+              : 'Add the first one to give farm reviews a yield to compare against. Record its zone, crop, variety and what it yielded.'}
           </p>
-          <button
-            onClick={() => setShowAdd(true)}
-            className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
-          >
-            <Plus className="h-4 w-4" /> Add a model farm
-          </button>
+          {!readOnly && (
+            <button
+              onClick={() => setShowAdd(true)}
+              className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
+            >
+              <Plus className="h-4 w-4" /> Add a model farm
+            </button>
+          )}
         </div>
       ) : (
         <>
@@ -206,7 +211,7 @@ const DemoPlotManagement = () => {
         </>
       )}
 
-      {showAdd && (
+      {showAdd && !readOnly && (
         <AddDemoPlotForm
           onClose={() => setShowAdd(false)}
           onDemoPlotAdded={() => {

@@ -19,7 +19,7 @@ import PageBackground from './components/PageBackground';
 import LoginForm from './components/auth/LoginForm';
 import RegisterForm from './components/auth/RegisterForm';
 
-const PORTAL_PREFIXES = ['/farmer', '/supplier', '/admin'];
+const PORTAL_PREFIXES = ['/farmer', '/supplier', '/admin', '/officer'];
 
 const WebsiteLayout = ({ children }: { children: React.ReactNode }) => {
   const location = useLocation();
@@ -69,6 +69,7 @@ function App() {
             <Route path="/farmer" element={<RequireRole role="farmer"><FarmerPortal /></RequireRole>} />
             <Route path="/supplier" element={<RequireRole role="supplier"><SupplierPortal /></RequireRole>} />
             <Route path="/admin" element={<RequireRole role="admin"><CentralizedSystem /></RequireRole>} />
+            <Route path="/officer" element={<RequireRole role="extension_officer"><CentralizedSystem scope="officer" /></RequireRole>} />
 
             {/* Old addresses */}
             <Route path="/system" element={<Navigate to="/admin" replace />} />

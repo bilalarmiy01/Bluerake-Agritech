@@ -31,8 +31,14 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | undefined>(undefined);
 
-export const homePathFor = (role: UserRole | null): string =>
-  role === 'farmer' ? '/farmer' : role === 'supplier' ? '/supplier' : role === 'admin' ? '/admin' : '/';
+const HOME_PATH: Record<UserRole, string> = {
+  farmer: '/farmer',
+  supplier: '/supplier',
+  admin: '/admin',
+  extension_officer: '/officer',
+};
+
+export const homePathFor = (role: UserRole | null): string => (role ? HOME_PATH[role] : '/');
 
 interface RoleResult {
   role: UserRole | null;

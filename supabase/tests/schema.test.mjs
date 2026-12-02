@@ -72,6 +72,8 @@ try {
   ok('supplier reliability migration applies', true);
   await db.exec(fs.readFileSync(MIG + '20261130000000_multiple_farms.sql', 'utf8'));
   ok('multiple farms migration applies', true);
+  await db.exec(fs.readFileSync(MIG + '20261201000000_extension_officer_role.sql', 'utf8'));
+  ok('extension officer migration applies', true);
 } catch (e) {
   ok('migrations apply', false, e.message);
   process.exit(1);
@@ -399,6 +401,79 @@ ok('anon has no access to the overall rating or directory',
   (await one(`select has_table_privilege('anon','farmer_overall_rating','select') a, has_table_privilege('anon','supplier_farmer_directory','select') b`)).a === false);
 r = await denied(U.rando, `select count(*)::int n from farmer_overall_rating`);
 ok('a user who is neither farmer, admin nor approved supplier sees no ratings', r.rows?.[0]?.n === 0, JSON.stringify(r));
+
+// ---- extension officer ----------------------------------------------------------
+const OFF = '66666666-6666-6666-6666-666666666666';
+await db.query(`insert into auth.users (id,email,raw_user_meta_data) values ($1,'o@x.com','{"role":"extension_officer"}')`, [OFF]);
+ok('sign-up metadata cannot create an officer', (await q(`select 1 from user_roles where user_id=$1`, [OFF])).length === 0);
+await db.query(`insert into user_roles values ($1,'extension_officer')`, [OFF]);
+const offName = await one(`insert into extension_officers (name, user_id) values ('Officer Mensah', $1) returning id`, [OFF]);
+
+r = await denied(OFF, `select current_app_role() as role`);
+ok('officer role is reported by current_app_role', r.rows?.[0]?.role === 'extension_officer', JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from farmers`);
+ok('officer reads every farmer', r.rows?.[0]?.n === 3, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from farms`);
+ok('officer reads every farm', r.rows?.[0]?.n >= 3, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from risk_assessments`);
+ok('officer reads ratings', r.rows?.[0]?.n >= 1, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from soil_tests`);
+ok('officer reads soil tests', r.rows?.[0]?.n >= 1, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from farmer_overall_rating`);
+ok('officer reads overall ratings', r.rows?.[0]?.n >= 1, JSON.stringify(r));
+
+// what an officer must not see or do
+r = await denied(OFF, `select count(*)::int n from supplies`);
+ok('officer cannot see supplies', r.rows?.[0]?.n === 0, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from repayments`);
+ok('officer cannot see repayments', r.rows?.[0]?.n === 0, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from suppliers`);
+ok('officer cannot see supplier accounts', r.rows?.[0]?.n === 0, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from user_roles`);
+ok('officer sees only their own role row', r.rows?.[0]?.n === 1, JSON.stringify(r));
+r = await denied(OFF, `update user_roles set role='admin' where user_id=$1`, [OFF]);
+ok('officer cannot promote themselves', (await one(`select role from user_roles where user_id=$1`, [OFF])).role === 'extension_officer', JSON.stringify(r));
+r = await denied(OFF, `update farms set size_ha = 99 where id='${firstFarm}'`);
+ok('officer cannot change a farm', Number((await one(`select size_ha from farms where id='${firstFarm}'`)).size_ha) === 5.5, JSON.stringify(r));
+r = await denied(OFF, `update farmers set full_name = 'Hacked' where ghfa_number = 1`);
+ok('officer cannot change a farmer', (await one(`select full_name from farmers where ghfa_number=1`)).full_name === 'Kwame Asante', JSON.stringify(r));
+r = await denied(OFF, `delete from farms where id='${secondFarm}'`);
+ok('officer cannot delete a farm', (await one(`select count(*)::int n from farms where id='${secondFarm}'`)).n === 1, JSON.stringify(r));
+r = await denied(OFF, `insert into farm_reviews (farm_id, expected_yield_t_ha, benchmark_yield_t_ha, extension_compliance_score, pest_control_capacity) values ('${firstFarm}', 1, 1, 50, 'low')`);
+ok('officer cannot write a review directly', !!r.error, JSON.stringify(r));
+r = await denied(OFF, `insert into field_boundaries (farm_id, geometry, source) values ('${secondFarm}', '{"type":"Polygon","coordinates":[[[0,0],[0,1],[1,1],[0,0]]]}', 'kml')`);
+ok('officer cannot add field boundaries', !!r.error, JSON.stringify(r));
+r = await denied(OFF, `select admin_save_rating('${secondFarm}', $1) as id`, [JSON.stringify(rate2)]);
+ok('officer cannot rate a farm', !!r.error, JSON.stringify(r));
+r = await denied(OFF, `select admin_add_demo_plot($1) as id`, [JSON.stringify({ agroZone: 'Forest Zone', crop: 'Maize', variety: 'x', yieldTHa: 1 })]);
+ok('officer cannot add model farms', !!r.error, JSON.stringify(r));
+r = await denied(OFF, `update suppliers set approved = true`);
+ok('officer cannot approve suppliers', r.affected === 0 || !!r.error, JSON.stringify(r));
+r = await denied(OFF, `select supplier_farm_report('${F1}') as rep`);
+ok('officer cannot open the supplier report', !!r.error, JSON.stringify(r));
+
+// the one thing an officer writes
+const visit = { expected_yield_t_ha: 3.2, benchmark_yield_t_ha: 3.5, extension_compliance_score: 70, pest_control_capacity: 'high', field_notes: 'Weeds under control.' };
+const reviewsBefore = (await one(`select count(*)::int n from farm_reviews where farm_id='${firstFarm}'`)).n;
+const soilBefore = (await one(`select count(*)::int n from soil_tests where farm_id='${firstFarm}'`)).n;
+r = await denied(OFF, `select record_field_visit('${firstFarm}', $1, $2) as id`, [JSON.stringify(visit), JSON.stringify({ ph: 6.1, texture: 'loamy', nitrogen: '' })]);
+ok('officer records a field visit', !!r.rows?.[0]?.id, r.error);
+const added = await one(`select extension_officer_id, field_notes, pest_control_capacity from farm_reviews where farm_id='${firstFarm}' order by created_at desc limit 1`);
+ok('visit is credited to the officer', added.extension_officer_id === offName.id && added.field_notes === 'Weeds under control.', JSON.stringify(added));
+ok('visit added one review and one soil test',
+  (await one(`select count(*)::int n from farm_reviews where farm_id='${firstFarm}'`)).n === reviewsBefore + 1 &&
+  (await one(`select count(*)::int n from soil_tests where farm_id='${firstFarm}'`)).n === soilBefore + 1);
+r = await denied(OFF, `select record_field_visit('${firstFarm}', $1) as id`, [JSON.stringify({ ...visit, extension_compliance_score: 150 })]);
+ok('a visit with an impossible score is refused and leaves nothing behind', !!r.error &&
+  (await one(`select count(*)::int n from farm_reviews where farm_id='${firstFarm}'`)).n === reviewsBefore + 1, r.error);
+r = await denied(OFF, `select record_field_visit('${firstFarm}', $1, $2) as id`, [JSON.stringify(visit), JSON.stringify({ ph: 99 })]);
+ok('a bad soil value rolls the whole visit back', !!r.error &&
+  (await one(`select count(*)::int n from farm_reviews where farm_id='${firstFarm}'`)).n === reviewsBefore + 1, r.error);
+r = await denied(U.farmer, `select record_field_visit('${firstFarm}', $1) as id`, [JSON.stringify(visit)]);
+ok('a farmer cannot record a field visit', !!r.error, r.error);
+r = await denied(U.supplier, `select record_field_visit('${firstFarm}', $1) as id`, [JSON.stringify(visit)]);
+ok('a supplier cannot record a field visit', !!r.error, r.error);
+ok('anon cannot run record_field_visit', (await one(`select has_function_privilege('anon','record_field_visit(uuid,jsonb,jsonb)','execute') a`)).a === false);
 
 console.log(failures === 0 ? '\nALL CHECKS PASSED' : `\n${failures} CHECK(S) FAILED`);
 process.exit(failures ? 1 : 0);

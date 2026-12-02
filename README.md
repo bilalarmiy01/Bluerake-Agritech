@@ -41,6 +41,24 @@ values (risk band, repayment status and balance, farmer age, field area) are com
    ```
 
 3. Approve suppliers from the **Suppliers** tab of the team console.
+4. Optional: add extension officers. They sign in to a read-only **Field console** (`/officer`) that shows farmers,
+   farms, evidence, ratings and model farms, and lets them record a farm visit (a field review and an optional soil
+   sample). They cannot rate farms, change farmers or farms, approve suppliers or see supplies and repayments.
+   Like admin, the role is granted by hand. The officer signs up in the app first, then:
+
+   ```sql
+   insert into user_roles (user_id, role)
+   select id, 'extension_officer' from auth.users where email = 'officer@example.com'
+   on conflict (user_id) do update set role = 'extension_officer';
+
+   -- Optional: put their name on the visits they record.
+   insert into extension_officers (name, user_id)
+   select 'Officer Name', id from auth.users where email = 'officer@example.com'
+   on conflict (name) do update set user_id = excluded.user_id;
+   ```
+
+   Apply `20261201000000_extension_officer_role.sql` first. The `supabase db push` command runs it as one step. In
+   the SQL editor, run the whole file in one go.
 
 Data that only ever existed in a browser's localStorage (the previous version kept a local copy) cannot be recovered
 by the migration.

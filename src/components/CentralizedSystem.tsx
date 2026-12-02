@@ -14,14 +14,20 @@ import RiskAssessment from './RiskAssessment';
 import DemoPlotManagement from './DemoPlotManagement';
 import ReportDialog from './supplier/ReportDialog';
 import FarmDialog from './farmer/FarmDialog';
+import FieldVisitDialog from './officer/FieldVisitDialog';
 import type { FarmProfile } from '../types';
 import RiskBandBadge from './shared/RiskBandBadge';
 import ReliabilityBadge from './shared/ReliabilityBadge';
 
 type Module = 'farmers' | 'rate' | 'suppliers' | 'benchmarks';
 
-/** The BlueRake team's workspace. Not reachable by farmers or suppliers. */
-const CentralizedSystem: React.FC = () => {
+/**
+ * The BlueRake team's workspace. Not reachable by farmers or suppliers.
+ * With scope "officer" it is the extension officer's view of the same farmers: read-only, except
+ * for recording a visit. The database enforces this; the screen just does not offer what would be refused.
+ */
+const CentralizedSystem: React.FC<{ scope?: 'team' | 'officer' }> = ({ scope = 'team' }) => {
+  const officer = scope === 'officer';
   const [module, setModule] = useState<Module>('farmers');
   const location = useLocation();
   const [farmers, setFarmers] = useState<FarmerIntelligenceProfile[]>([]);
@@ -41,11 +47,15 @@ const CentralizedSystem: React.FC = () => {
   const [reportFor, setReportFor] = useState<FarmerIntelligenceProfile | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [farmDialog, setFarmDialog] = useState<{ ghfaId: string; names: string[]; farm?: FarmProfile } | null>(null);
+  const [visitFor, setVisitFor] = useState<{ farm: FarmProfile; farmerName: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [f, s] = await Promise.all([centralIntelligence.getAllFarmers(), listSupplierAccounts()]);
+      const [f, s] = await Promise.all([
+        centralIntelligence.getAllFarmers(),
+        officer ? Promise.resolve([] as SupplierAccount[]) : listSupplierAccounts(),
+      ]);
       setFarmers(f);
       setSuppliers(s);
     } catch (err) {
@@ -53,7 +63,7 @@ const CentralizedSystem: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [officer]);
 
   useEffect(() => {
     void load();
@@ -109,20 +119,29 @@ const CentralizedSystem: React.FC = () => {
     }
   };
 
-  const tabs: { id: Module; label: string; icon: React.ElementType; badge?: number }[] = [
-    { id: 'farmers', label: 'Farmers', icon: Users, badge: awaitingRating },
-    { id: 'rate', label: 'Rate a farm', icon: Calculator },
-    { id: 'suppliers', label: 'Suppliers', icon: Store, badge: pendingSuppliers },
-    { id: 'benchmarks', label: 'Model farms', icon: BarChart3 },
-  ];
+  const tabs: { id: Module; label: string; icon: React.ElementType; badge?: number }[] = officer
+    ? [
+        { id: 'farmers', label: 'Farmers', icon: Users },
+        { id: 'benchmarks', label: 'Model farms', icon: BarChart3 },
+      ]
+    : [
+        { id: 'farmers', label: 'Farmers', icon: Users, badge: awaitingRating },
+        { id: 'rate', label: 'Rate a farm', icon: Calculator },
+        { id: 'suppliers', label: 'Suppliers', icon: Store, badge: pendingSuppliers },
+        { id: 'benchmarks', label: 'Model farms', icon: BarChart3 },
+      ];
 
   return (
     <div className="portal page-enter min-h-screen">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         <div className="flex items-center justify-between gap-4 flex-wrap">
           <div>
-            <h1 className="text-2xl font-bold text-gray-900">Team console</h1>
-            <p className="text-sm text-gray-500">Register farmers, rate farms and approve suppliers.</p>
+            <h1 className="text-2xl font-bold text-gray-900">{officer ? 'Field console' : 'Team console'}</h1>
+            <p className="text-sm text-gray-500">
+              {officer
+                ? 'Look up farmers and their farms, and record what you find on a visit.'
+                : 'Register farmers, rate farms and approve suppliers.'}
+            </p>
           </div>
           <button
             onClick={() => void load()}
@@ -165,12 +184,14 @@ const CentralizedSystem: React.FC = () => {
                     className="pl-9 pr-3 py-2 w-72 border border-gray-300 rounded-lg text-sm"
                   />
                 </div>
-                <button
-                  onClick={() => setShowAddFarmer(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
-                >
-                  <Plus className="h-4 w-4" /> Register a farmer
-                </button>
+                {!officer && (
+                  <button
+                    onClick={() => setShowAddFarmer(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-green-600 text-white text-sm font-medium hover:bg-green-700"
+                  >
+                    <Plus className="h-4 w-4" /> Register a farmer
+                  </button>
+                )}
               </div>
 
               {loading ? (
@@ -185,8 +206,8 @@ const CentralizedSystem: React.FC = () => {
                         <th className="py-2 pr-4">Farmer</th>
                         <th className="py-2 pr-4">Farm</th>
                         <th className="py-2 pr-4">Rating</th>
-                        <th className="py-2 pr-4">Supplies</th>
-                        <th className="py-2 text-right">Actions</th>
+                        {!officer && <th className="py-2 pr-4">Supplies</th>}
+                        <th className="py-2 text-right">{officer ? '' : 'Actions'}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-gray-100">
@@ -228,20 +249,32 @@ const CentralizedSystem: React.FC = () => {
                                   <span className="text-amber-700 text-xs font-semibold">Awaiting rating</span>
                                 )}
                               </td>
-                              <td className="py-3 pr-4 text-gray-700">
-                                {sh.suppliesDelivered === 0
-                                  ? '–'
-                                  : `${sh.suppliesRepaid} repaid${sh.suppliesDefaulted ? ` · ${sh.suppliesDefaulted} overdue` : ''}`}
-                              </td>
+                              {!officer && (
+                                <td className="py-3 pr-4 text-gray-700">
+                                  {sh.suppliesDelivered === 0
+                                    ? '–'
+                                    : `${sh.suppliesRepaid} repaid${sh.suppliesDefaulted ? ` · ${sh.suppliesDefaulted} overdue` : ''}`}
+                                </td>
+                              )}
                               <td className="py-3 text-right whitespace-nowrap">
-                                <button
-                                  disabled={p.farms.length === 0}
-                                  onClick={() => rate(p)}
-                                  className="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-medium hover:bg-purple-700 disabled:opacity-50"
-                                >
-                                  {p.farms.some((x) => !x.riskAssessment) ? 'Rate a farm' : 'Update rating'}
-                                </button>
-                                {p.riskAssessment && (
+                                {officer && (
+                                  <button
+                                    onClick={() => setExpandedId(open ? null : f.id)}
+                                    className="px-3 py-1.5 rounded-lg border border-gray-300 text-xs text-gray-700 hover:bg-gray-50"
+                                  >
+                                    {open ? 'Hide farms' : 'View farms'}
+                                  </button>
+                                )}
+                                {!officer && (
+                                  <button
+                                    disabled={p.farms.length === 0}
+                                    onClick={() => rate(p)}
+                                    className="px-3 py-1.5 rounded-lg bg-purple-600 text-white text-xs font-medium hover:bg-purple-700 disabled:opacity-50"
+                                  >
+                                    {p.farms.some((x) => !x.riskAssessment) ? 'Rate a farm' : 'Update rating'}
+                                  </button>
+                                )}
+                                {!officer && p.riskAssessment && (
                                   <>
                                     <button
                                       disabled={busyId === f.id}
@@ -263,7 +296,7 @@ const CentralizedSystem: React.FC = () => {
                             </tr>
                             {open && (
                               <tr className="bg-gray-50">
-                                <td colSpan={5} className="px-4 py-3 text-sm text-gray-700">
+                                <td colSpan={officer ? 4 : 5} className="px-4 py-3 text-sm text-gray-700">
                                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                                     <div><span className="block text-xs text-gray-500">Phone</span>{f.phone || '–'}</div>
                                     <div><span className="block text-xs text-gray-500">Email</span>{f.email || '–'}</div>
@@ -288,28 +321,41 @@ const CentralizedSystem: React.FC = () => {
                                             <span className="text-amber-700 text-xs font-semibold">Awaiting rating</span>
                                           )}
                                         </span>
-                                        <button
-                                          onClick={() => setFarmDialog({ ghfaId: f.id, names: p.farms.map((x) => x.farmName), farm })}
-                                          className="px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 text-xs hover:bg-gray-50"
-                                        >
-                                          Edit details
-                                        </button>
-                                        <button
-                                          onClick={() => rate(p, farm.farmId)}
-                                          className="px-2.5 py-1 rounded-lg border border-purple-300 text-purple-700 text-xs font-medium hover:bg-purple-50"
-                                        >
-                                          {farm.riskAssessment ? 'Update rating' : 'Rate'}
-                                        </button>
+                                        {officer ? (
+                                          <button
+                                            onClick={() => setVisitFor({ farm, farmerName: f.fullName })}
+                                            className="px-2.5 py-1 rounded-lg border border-green-600 text-green-700 text-xs font-medium hover:bg-green-50"
+                                          >
+                                            Record a visit
+                                          </button>
+                                        ) : (
+                                          <>
+                                            <button
+                                              onClick={() => setFarmDialog({ ghfaId: f.id, names: p.farms.map((x) => x.farmName), farm })}
+                                              className="px-2.5 py-1 rounded-lg border border-gray-300 text-gray-700 text-xs hover:bg-gray-50"
+                                            >
+                                              Edit details
+                                            </button>
+                                            <button
+                                              onClick={() => rate(p, farm.farmId)}
+                                              className="px-2.5 py-1 rounded-lg border border-purple-300 text-purple-700 text-xs font-medium hover:bg-purple-50"
+                                            >
+                                              {farm.riskAssessment ? 'Update rating' : 'Rate'}
+                                            </button>
+                                          </>
+                                        )}
                                       </li>
                                     ))}
                                     {p.farms.length === 0 && <li className="py-2 text-gray-500">No farms recorded yet.</li>}
                                   </ul>
-                                  <button
-                                    onClick={() => setFarmDialog({ ghfaId: f.id, names: p.farms.map((x) => x.farmName) })}
-                                    className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-green-600 text-green-700 text-xs font-medium hover:bg-green-50"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" /> Add a farm for this farmer
-                                  </button>
+                                  {!officer && (
+                                    <button
+                                      onClick={() => setFarmDialog({ ghfaId: f.id, names: p.farms.map((x) => x.farmName) })}
+                                      className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-green-600 text-green-700 text-xs font-medium hover:bg-green-50"
+                                    >
+                                      <Plus className="h-3.5 w-3.5" /> Add a farm for this farmer
+                                    </button>
+                                  )}
                                 </td>
                               </tr>
                             )}
@@ -382,7 +428,7 @@ const CentralizedSystem: React.FC = () => {
           )}
 
           {module === 'benchmarks' && (
-            <DemoPlotManagement />
+            <DemoPlotManagement readOnly={officer} />
           )}
         </div>
       </div>
@@ -404,6 +450,18 @@ const CentralizedSystem: React.FC = () => {
           onClose={() => setFarmDialog(null)}
           onSaved={() => {
             setFarmDialog(null);
+            void load();
+          }}
+        />
+      )}
+      {visitFor && (
+        <FieldVisitDialog
+          farmId={visitFor.farm.farmId}
+          farmName={visitFor.farm.farmName}
+          farmerName={visitFor.farmerName}
+          onClose={() => setVisitFor(null)}
+          onSaved={() => {
+            setVisitFor(null);
             void load();
           }}
         />

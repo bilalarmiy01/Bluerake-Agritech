@@ -1,6 +1,6 @@
 import { supabase } from '../lib/supabase';
 
-export type UserRole = 'farmer' | 'supplier' | 'admin';
+export type UserRole = 'farmer' | 'supplier' | 'admin' | 'extension_officer';
 
 export interface SessionInfo {
   userId: string;

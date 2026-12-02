@@ -563,6 +563,62 @@ export async function addBaselineSoilTest(farmId: string, farmer: Farmer): Promi
   fail('Saving baseline soil test', error);
 }
 
+// ── write: a field visit by an extension officer ────────────────────────────
+export interface FieldVisitInput {
+  reviewedOn?: string;
+  expectedYield: number;
+  benchmarkYield: number;
+  complianceScore: number;
+  pestControl: 'high' | 'medium' | 'low';
+  notes?: string;
+}
+
+export interface FieldSoilSampleInput {
+  testedOn?: string;
+  ph?: number;
+  nitrogen?: number;
+  phosphorus?: number;
+  potassium?: number;
+  organicMatter?: number;
+  moisture?: number;
+  texture?: string;
+  depth?: string;
+  recommendation?: string;
+}
+
+/** Saves a visit (and the soil sample taken on it, if any) in one step. Returns the review id. */
+export async function recordFieldVisit(
+  farmId: string,
+  visit: FieldVisitInput,
+  soil?: FieldSoilSampleInput
+): Promise<string> {
+  return rpc<string>('record_field_visit', {
+    p_farm_id: farmId,
+    p_review: {
+      reviewed_on: visit.reviewedOn,
+      expected_yield_t_ha: visit.expectedYield,
+      benchmark_yield_t_ha: visit.benchmarkYield,
+      extension_compliance_score: visit.complianceScore,
+      pest_control_capacity: visit.pestControl,
+      field_notes: visit.notes ?? '',
+    },
+    p_soil: soil
+      ? {
+          tested_on: soil.testedOn,
+          ph: soil.ph,
+          nitrogen: soil.nitrogen,
+          phosphorus: soil.phosphorus,
+          potassium: soil.potassium,
+          organic_matter: soil.organicMatter,
+          moisture: soil.moisture,
+          texture: soil.texture,
+          depth: soil.depth,
+          fertilizer_recommendation: soil.recommendation,
+        }
+      : null,
+  });
+}
+
 // ── write: rating + evidence for ONE farm (one transaction in the database) ─
 export interface RatingPayload {
   season: SeasonRef;
