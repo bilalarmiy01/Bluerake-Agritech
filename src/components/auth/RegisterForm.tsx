@@ -5,7 +5,8 @@ import { Building2, Lock, Mail, Phone, Sprout, Store, User } from 'lucide-react'
 import toast from 'react-hot-toast';
 import { homePathFor, useAuth } from '../../auth/AuthContext';
 
-type Choice = 'farmer' | 'supplier';
+// Extension officers are not offered in the picker: they arrive through /register?as=officer.
+type Choice = 'farmer' | 'supplier' | 'extension_officer';
 
 interface RegisterFormData {
   fullName: string;
@@ -33,8 +34,10 @@ const CHOICES: { id: Choice; title: string; blurb: string; icon: React.ReactNode
 
 const RegisterForm = () => {
   const [params] = useSearchParams();
-  const initial: Choice = params.get('as') === 'supplier' ? 'supplier' : 'farmer';
+  const as = params.get('as');
+  const initial: Choice = as === 'supplier' ? 'supplier' : as === 'officer' ? 'extension_officer' : 'farmer';
   const [choice, setChoice] = useState<Choice>(initial);
+  const officerMode = choice === 'extension_officer';
   const [confirmEmail, setConfirmEmail] = useState<string | null>(null);
   const { register, handleSubmit, watch, formState: { errors, isSubmitting } } = useForm<RegisterFormData>();
   const auth = useAuth();
@@ -52,10 +55,10 @@ const RegisterForm = () => {
         role: choice,
         fullName: data.fullName,
         phone: data.phone,
-        organisation: choice === 'supplier' ? data.organisation : undefined,
+        organisation: choice === 'farmer' ? undefined : data.organisation,
       });
       if (signedIn) {
-        navigate(choice === 'farmer' ? '/farmer' : '/supplier', { replace: true });
+        navigate(choice === 'farmer' ? '/farmer' : choice === 'supplier' ? '/supplier' : '/officer', { replace: true });
       } else {
         setConfirmEmail(data.email);
       }
@@ -90,11 +93,24 @@ const RegisterForm = () => {
     <div className="min-h-screen flex items-center justify-center px-4 py-10">
       <div className="max-w-lg w-full space-y-6 bg-white p-8 rounded-xl shadow-lg">
         <div className="text-center">
-          <h2 className="text-3xl font-bold text-gray-900">Create your account</h2>
-          <p className="mt-2 text-sm text-gray-600">Choose what describes you best.</p>
+          <h2 className="text-3xl font-bold text-gray-900">
+            {officerMode ? 'Extension officer sign-up' : 'Create your account'}
+          </h2>
+          <p className="mt-2 text-sm text-gray-600">
+            {officerMode ? (
+              <>
+                Not an extension officer?{' '}
+                <button type="button" onClick={() => setChoice('farmer')} className="font-medium text-green-600 hover:text-green-500">
+                  Choose another account type
+                </button>
+              </>
+            ) : (
+              'Choose what describes you best.'
+            )}
+          </p>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Account type">
+        <div className={`grid grid-cols-1 sm:grid-cols-2 gap-3 ${officerMode ? 'hidden' : ''}`} role="radiogroup" aria-label="Account type">
           {CHOICES.map((c) => (
             <button
               key={c.id}
@@ -114,18 +130,20 @@ const RegisterForm = () => {
         </div>
 
         <form className="space-y-4" onSubmit={handleSubmit(onSubmit)}>
-          {choice === 'supplier' && (
+          {choice !== 'farmer' && (
             <div>
               <label htmlFor="organisation" className="block text-sm font-medium text-gray-700">
-                Business name
+                {officerMode ? 'District office or employer' : 'Business name'}
               </label>
               <div className="mt-1 relative">
                 <Building2 className="absolute left-3 top-2.5 h-5 w-5 text-gray-400" />
                 <input
                   id="organisation"
-                  {...register('organisation', { required: 'Enter your business name' })}
+                  {...register('organisation', {
+                    required: officerMode ? 'Enter where you work' : 'Enter your business name',
+                  })}
                   className={field}
-                  placeholder="Farmers will see this name"
+                  placeholder={officerMode ? 'e.g. Ejura District Agriculture Office' : 'Farmers will see this name'}
                 />
               </div>
               {errors.organisation && <p className="mt-1 text-sm text-red-600">{errors.organisation.message}</p>}
@@ -237,6 +255,13 @@ const RegisterForm = () => {
             </p>
           )}
 
+          {officerMode && (
+            <p className="text-xs text-gray-600 bg-amber-50 border border-amber-200 rounded-md p-3">
+              We check every extension officer before they can see farmers. You can sign in straight away, and we will let
+              you in once your details are approved.
+            </p>
+          )}
+
           <button
             type="submit"
             disabled={isSubmitting}
@@ -251,6 +276,14 @@ const RegisterForm = () => {
               Sign in
             </Link>
           </p>
+          {!officerMode && (
+            <p className="text-center text-xs text-gray-500">
+              Extension officer?{' '}
+              <Link to="/register?as=officer" onClick={() => setChoice('extension_officer')} className="font-medium text-green-600 hover:text-green-500">
+                Register here
+              </Link>
+            </p>
+          )}
         </form>
       </div>
     </div>

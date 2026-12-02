@@ -9,10 +9,10 @@ export type { UserRole };
 export interface SignUpInput {
   email: string;
   password: string;
-  role: 'farmer' | 'supplier';
+  role: 'farmer' | 'supplier' | 'extension_officer';
   fullName: string;
   phone: string;
-  /** Suppliers only: the business name shown to farmers. */
+  /** Suppliers: the business name shown to farmers. Extension officers: their district office or employer. */
   organisation?: string;
 }
 

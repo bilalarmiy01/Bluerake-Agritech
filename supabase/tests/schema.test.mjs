@@ -74,6 +74,8 @@ try {
   ok('multiple farms migration applies', true);
   await db.exec(fs.readFileSync(MIG + '20261201000000_extension_officer_role.sql', 'utf8'));
   ok('extension officer migration applies', true);
+  await db.exec(fs.readFileSync(MIG + '20261202000000_extension_officer_signup.sql', 'utf8'));
+  ok('extension officer sign-up migration applies', true);
 } catch (e) {
   ok('migrations apply', false, e.message);
   process.exit(1);
@@ -404,10 +406,48 @@ ok('a user who is neither farmer, admin nor approved supplier sees no ratings', 
 
 // ---- extension officer ----------------------------------------------------------
 const OFF = '66666666-6666-6666-6666-666666666666';
-await db.query(`insert into auth.users (id,email,raw_user_meta_data) values ($1,'o@x.com','{"role":"extension_officer"}')`, [OFF]);
-ok('sign-up metadata cannot create an officer', (await q(`select 1 from user_roles where user_id=$1`, [OFF])).length === 0);
-await db.query(`insert into user_roles values ($1,'extension_officer')`, [OFF]);
-const offName = await one(`insert into extension_officers (name, user_id) values ('Officer Mensah', $1) returning id`, [OFF]);
+// An officer signs up by themselves: they get the role but nothing is open until approval.
+await db.query(`insert into auth.users (id,email,raw_user_meta_data) values ($1,'o@x.com',$2)`,
+  [OFF, JSON.stringify({ role: 'extension_officer', full_name: 'Officer Mensah', phone: '+233 24 000 0000', organisation: 'Ejura District Office' })]);
+ok('officer sign-up creates the role and a pending account',
+  (await one(`select role from user_roles where user_id=$1`, [OFF]))?.role === 'extension_officer' &&
+  (await one(`select approved, organisation, name from officer_accounts where user_id=$1`, [OFF])).approved === false);
+r = await denied(OFF, `select count(*)::int n from farmers`);
+ok('a pending officer sees no farmers', r.rows?.[0]?.n === 0, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from farm_reviews`);
+ok('a pending officer sees no field reviews', r.rows?.[0]?.n === 0, JSON.stringify(r));
+r = await denied(OFF, `select count(*)::int n from farmer_overall_rating`);
+ok('a pending officer sees no ratings', r.rows?.[0]?.n === 0, JSON.stringify(r));
+r = await denied(OFF, `select record_field_visit('${firstFarm}', $1) as id`, [JSON.stringify({ expected_yield_t_ha: 1, benchmark_yield_t_ha: 1, extension_compliance_score: 50, pest_control_capacity: 'low' })]);
+ok('a pending officer cannot record a visit', !!r.error, r.error);
+r = await denied(OFF, `select status from (select approved as status from officer_accounts) s`);
+ok('a pending officer can read their own account status', r.rows?.length === 1 && r.rows[0].status === false, JSON.stringify(r));
+r = await denied(OFF, `update officer_accounts set approved = true`);
+ok('an officer cannot approve themselves', (await one(`select approved from officer_accounts where user_id=$1`, [OFF])).approved === false, JSON.stringify(r));
+r = await denied(OFF, `select admin_set_officer_approved($1, true)`, [OFF]);
+ok('an officer cannot call the approval function', !!r.error, r.error);
+r = await denied(U.farmer, `select admin_set_officer_approved($1, true)`, [OFF]);
+ok('a farmer cannot approve an officer', !!r.error, r.error);
+r = await denied(U.farmer, `select count(*)::int n from officer_accounts`);
+ok('farmers cannot read officer accounts', r.rows?.[0]?.n === 0, JSON.stringify(r));
+r = await denied(U.admin, `select admin_set_officer_approved($1, true)`, [OFF]);
+ok('the team approves an officer', !r.error && (await one(`select approved from officer_accounts where user_id=$1`, [OFF])).approved === true, r.error);
+const offName = await one(`select id, name from extension_officers where user_id=$1`, [OFF]);
+ok('approval links the officer to a name for their visits', offName?.name === 'Officer Mensah', JSON.stringify(offName));
+await denied(U.admin, `select admin_set_officer_approved($1, true)`, [OFF]);
+ok('approving twice adds no second name', (await one(`select count(*)::int n from extension_officers where user_id=$1`, [OFF])).n === 1);
+// suspending shuts the door again
+await denied(U.admin, `select admin_set_officer_approved($1, false)`, [OFF]);
+r = await denied(OFF, `select count(*)::int n from farmers`);
+ok('a suspended officer sees no farmers again', r.rows?.[0]?.n === 0, JSON.stringify(r));
+await denied(U.admin, `select admin_set_officer_approved($1, true)`, [OFF]);
+// an officer granted by hand needs no approval row
+const HAND = '77777777-7777-7777-7777-777777777777';
+await db.query(`insert into auth.users (id,email,raw_user_meta_data) values ($1,'h@x.com','{}')`, [HAND]);
+await db.query(`insert into user_roles values ($1,'extension_officer')`, [HAND]);
+r = await denied(HAND, `select count(*)::int n from farmers`);
+ok('an officer granted by hand works without an approval row', r.rows?.[0]?.n === 3, JSON.stringify(r));
+await db.exec(`delete from user_roles where user_id='${HAND}'`);
 
 r = await denied(OFF, `select current_app_role() as role`);
 ok('officer role is reported by current_app_role', r.rows?.[0]?.role === 'extension_officer', JSON.stringify(r));

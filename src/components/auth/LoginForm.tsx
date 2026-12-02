@@ -143,6 +143,12 @@ const LoginForm = () => {
               Create an account
             </Link>
           </p>
+          <p className="text-center text-xs text-gray-500">
+            Extension officer?{' '}
+            <Link to="/register?as=officer" className="font-medium text-green-600 hover:text-green-500">
+              Register here
+            </Link>
+          </p>
         </form>
       </div>
     </div>

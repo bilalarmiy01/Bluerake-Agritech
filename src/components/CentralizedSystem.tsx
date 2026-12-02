@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { BarChart3, Calculator, FileText, Plus, RefreshCw, Search, Store, Users } from 'lucide-react';
+import { BarChart3, Calculator, FileText, Plus, RefreshCw, Search, Store, UserCheck, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { centralIntelligence, type FarmerIntelligenceProfile } from '../services/centralIntelligence';
 import {
@@ -8,6 +8,7 @@ import {
   setSupplierApproved,
   type SupplierAccount,
 } from '../services/supplierService';
+import { listOfficerAccounts, setOfficerApproved, type OfficerAccount } from '../services/officerService';
 import { dateText } from '../lib/format';
 import AddFarmerForm from './AddFarmerForm';
 import RiskAssessment from './RiskAssessment';
@@ -19,7 +20,7 @@ import type { FarmProfile } from '../types';
 import RiskBandBadge from './shared/RiskBandBadge';
 import ReliabilityBadge from './shared/ReliabilityBadge';
 
-type Module = 'farmers' | 'rate' | 'suppliers' | 'benchmarks';
+type Module = 'farmers' | 'rate' | 'suppliers' | 'officers' | 'benchmarks';
 
 /**
  * The BlueRake team's workspace. Not reachable by farmers or suppliers.
@@ -32,6 +33,7 @@ const CentralizedSystem: React.FC<{ scope?: 'team' | 'officer' }> = ({ scope = '
   const location = useLocation();
   const [farmers, setFarmers] = useState<FarmerIntelligenceProfile[]>([]);
   const [suppliers, setSuppliers] = useState<SupplierAccount[]>([]);
+  const [officers, setOfficers] = useState<OfficerAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [rateFarmId, setRateFarmId] = useState<string | null>(null);
@@ -52,12 +54,15 @@ const CentralizedSystem: React.FC<{ scope?: 'team' | 'officer' }> = ({ scope = '
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [f, s] = await Promise.all([
+      const [f, s, o] = await Promise.all([
         centralIntelligence.getAllFarmers(),
         officer ? Promise.resolve([] as SupplierAccount[]) : listSupplierAccounts(),
+        // The officers list must never stop the farmers list from loading (e.g. before the latest migration).
+        officer ? Promise.resolve([] as OfficerAccount[]) : listOfficerAccounts().catch(() => [] as OfficerAccount[]),
       ]);
       setFarmers(f);
       setSuppliers(s);
+      setOfficers(o);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'We could not load the data.');
     } finally {
@@ -70,6 +75,7 @@ const CentralizedSystem: React.FC<{ scope?: 'team' | 'officer' }> = ({ scope = '
   }, [load]);
 
   const pendingSuppliers = suppliers.filter((s) => !s.approved).length;
+  const pendingOfficers = officers.filter((o) => !o.approved).length;
   const awaitingRating = farmers.filter((f) => !f.riskAssessment).length;
 
   const shownFarmers = useMemo(() => {
@@ -119,6 +125,19 @@ const CentralizedSystem: React.FC<{ scope?: 'team' | 'officer' }> = ({ scope = '
     }
   };
 
+  const toggleOfficer = async (o: OfficerAccount) => {
+    setBusyId(o.userId);
+    try {
+      await setOfficerApproved(o.userId, !o.approved);
+      toast.success(o.approved ? `${o.name} can no longer see farmers.` : `${o.name} is approved.`);
+      await load();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'We could not update the officer.');
+    } finally {
+      setBusyId(null);
+    }
+  };
+
   const tabs: { id: Module; label: string; icon: React.ElementType; badge?: number }[] = officer
     ? [
         { id: 'farmers', label: 'Farmers', icon: Users },
@@ -128,6 +147,7 @@ const CentralizedSystem: React.FC<{ scope?: 'team' | 'officer' }> = ({ scope = '
         { id: 'farmers', label: 'Farmers', icon: Users, badge: awaitingRating },
         { id: 'rate', label: 'Rate a farm', icon: Calculator },
         { id: 'suppliers', label: 'Suppliers', icon: Store, badge: pendingSuppliers },
+        { id: 'officers', label: 'Officers', icon: UserCheck, badge: pendingOfficers },
         { id: 'benchmarks', label: 'Model farms', icon: BarChart3 },
       ];
 
@@ -418,6 +438,47 @@ const CentralizedSystem: React.FC<{ scope?: 'team' | 'officer' }> = ({ scope = '
                           }`}
                         >
                           {s.approved ? 'Suspend' : 'Approve'}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {module === 'officers' && !officer && (
+            <div className="bg-white rounded-xl shadow p-6">
+              <h2 className="text-lg font-semibold text-gray-900">Extension officers</h2>
+              <p className="text-sm text-gray-500 mb-4">
+                Officers register at <span className="font-mono">/register?as=officer</span>. They can see farmers and
+                record visits only once you approve them. Suspending an officer stops their access straight away.
+              </p>
+              {officers.length === 0 ? (
+                <p className="text-gray-600">No extension officers have signed up yet.</p>
+              ) : (
+                <ul className="divide-y divide-gray-100">
+                  {officers.map((o) => (
+                    <li key={o.userId} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <p className="font-medium text-gray-900">{o.name}</p>
+                        <p className="text-xs text-gray-500">
+                          {[o.organisation, o.contactEmail, o.contactPhone].filter(Boolean).join(' · ')} · signed up{' '}
+                          {dateText(o.createdAt)}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${o.approved ? 'bg-green-100 text-green-800' : 'bg-amber-100 text-amber-800'}`}>
+                          {o.approved ? 'Approved' : 'Waiting for approval'}
+                        </span>
+                        <button
+                          disabled={busyId === o.userId}
+                          onClick={() => void toggleOfficer(o)}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-60 ${
+                            o.approved ? 'border border-gray-300 text-gray-700 hover:bg-gray-50' : 'bg-green-600 text-white hover:bg-green-700'
+                          }`}
+                        >
+                          {o.approved ? 'Suspend' : 'Approve'}
                         </button>
                       </div>
                     </li>
